@@ -114,11 +114,11 @@ The sources were read on 2026-11-29.
 
 **WireGuard is a hub.** The proxy host has one peer for each node, server, and remote laptop. Each spoke has one peer, with `allowedIPs` set to the proxy address only. So only proxy traffic enters the tunnel. On a Talos node, the route to the proxy sets the node tunnel address as its source. Pod traffic then leaves through the node route and reaches the proxy from an allowed address.
 
-**tabkit-ops writes the Talos patch.** It writes an `EnvironmentConfig` with both letter cases, and the `WireguardConfig` when the link is WireGuard. The bypass list comes from the bypass function of [ADR-1300](1300-network-egress.md), the same as for every other client.
+**tabkit-ops writes the Talos patch.** `tabkit-ops egress talos` prints the proxy variables in both letter cases, in the `machine.env` form that Talos accepts from v1.13. The bypass list comes from the bypass function of [ADR-1300](1300-network-egress.md), the same as for every other client. The WireGuard interface of a node is a second patch, which the site writes with its keys.
 
 **The bypass function writes each name without a leading dot.** A leading dot matches subdomains only in Go and Docker, and the name and its subdomains in curl and Bun. A bare name matches the name and its subdomains in all four. So the function strips a leading dot from each site entry.
 
-**A developer chooses the level with one command.** `tabkit-ops egress setup <level> [proxy-url]` stages the egress file for the machine, and the person installs it as root. With a loopback proxy, the check sends a CONNECT from a container through the address of the Docker bridge. It also reports a `proxies` block in `daemon.json` that differs from the egress file, because Docker reads that block before the environment.
+**A developer chooses the level with one command.** `tabkit-ops egress setup <level> [proxy-url]` stages the egress file for the machine, and the person installs it as root. With a loopback proxy, the check sends a CONNECT to the address of the Docker bridge, where a container reaches the proxy. It also reports a `proxies` block in `daemon.json` that differs from the egress file, because Docker reads that block before the environment.
 
 **g3proxy replaces Squid on a trigger.** The trigger is a Critical advisory of Squid in a feature that the module keeps on. Clients read only `http://<proxy-address>:3128`, so the swap changes the proxy host and no client.
 
@@ -147,7 +147,7 @@ A network that detects WireGuard blocks the link, and tabkit offers no obfuscate
 - A proxy on another host over a public network listens only on its WireGuard address. `(CI: ci)`
 - Each WireGuard spoke sets `allowedIPs` to the proxy address only.
 - The Talos proxy patch comes from tabkit-ops, with its bypass list from the bypass function.
-- The bypass function writes each name without a leading dot.
-- `tabkit-ops egress setup` checks that a loopback proxy accepts CONNECT from the Docker bridge.
+- The bypass function writes each name without a leading dot. `(CI: ci)`
+- `tabkit-ops egress setup` checks that a loopback proxy answers CONNECT at the address of the Docker bridge.
 - A Critical Squid advisory in a feature that the module keeps on moves the proxy host to g3proxy.
 - The nixosTest `egress-proxy` proves the proxy level through WireGuard, and each refusal of `nixosModules.egress-proxy`. `(CI: ci)`

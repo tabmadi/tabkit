@@ -50,7 +50,7 @@ The drivers:
 
 The file is absent on a machine with direct internet. The dev shell loads it. The Nix daemon and Docker load it through a systemd drop-in named `tabkit-egress.conf`.
 
-**One bypass list.** tabkit-ops adds a fixed base to the site list: loopback, the private ranges, the cluster domains, and `.localtest.me`. Every command that sets `NO_PROXY` takes the list from that one function.
+**One bypass list.** tabkit-ops adds a fixed base to the site list: loopback, the private ranges, the cluster domains, and `localtest.me`. Every command that sets `NO_PROXY` takes the list from that one function.
 
 **A NixOS machine uses `nixosModules.egress`.** It writes the file, adds the drop-in to each unit that fetches, and installs the site CA. At the `internal` and `airgap` levels, the internal caches are the only Nix substituters. So a cache miss fails and never reaches the internet.
 

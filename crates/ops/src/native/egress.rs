@@ -1,9 +1,13 @@
-//! The egress settings of this machine, per ADR-1300 of tabkit: one file, one bypass list, and the setup check.
+//! The egress settings of this machine, per ADR-1300 and ADR-1400 of tabkit: one file, one bypass list, the setup
+//! check, and the Talos patch.
 
+use std::fmt::Write as _;
 use std::fs::{self, OpenOptions};
-use std::io::Write;
+use std::io::{Read, Write};
+use std::net::{TcpStream, ToSocketAddrs};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
@@ -15,8 +19,11 @@ use super::{detail, exec, ok, step, warn};
 pub const FILE: &str = "/etc/tabkit/egress.env";
 /// The drop-in that loads the file into a systemd unit.
 const DROPIN: &str = "tabkit-egress.conf";
-/// The base of every bypass list: loopback, the private ranges, the cluster domains, and the local test domain.
-const BASE: &str = "localhost,127.0.0.1,::1,.localhost,.localtest.me,.svc,.cluster.local,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7";
+/// The base of every bypass list: loopback, the private ranges, the cluster domains, and the local test domain. A bare
+/// name matches the name and its subdomains in curl, Go, Docker, and Bun, per ADR-1400.
+const BASE: &str = "localhost,127.0.0.1,::1,localtest.me,svc,cluster.local,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7";
+/// The Docker daemon reads this file before its environment.
+const DAEMON_JSON: &str = "/etc/docker/daemon.json";
 const LEVELS: [&str; 4] = ["direct", "proxy", "internal", "airgap"];
 
 /// The egress of this machine: the process environment first, then the egress file.
@@ -50,7 +57,7 @@ fn merge(lists: &[&str]) -> String {
     for entry in lists
         .iter()
         .flat_map(|l| l.split(','))
-        .map(str::trim)
+        .map(|e| e.trim().trim_start_matches("*.").trim_start_matches('.'))
         .filter(|e| !e.is_empty())
     {
         if !out.contains(&entry) {
@@ -193,6 +200,121 @@ fn via_network(url: &str, network: &str) -> Option<String> {
     Some(with_gateway(url, gateway))
 }
 
+/// Whether a proxy URL uses the one scheme that every client reads, per ADR-1400.
+fn is_http(proxy: &str) -> bool {
+    proxy
+        .get(..7)
+        .is_some_and(|s| s.eq_ignore_ascii_case("http://"))
+}
+
+/// Refuses settings that no client can use.
+fn validate(egress: &Egress) -> Result<()> {
+    if !LEVELS.contains(&egress.level.as_str()) {
+        bail!(
+            "TABKIT_EGRESS is '{}'. Use one of {}",
+            egress.level,
+            LEVELS.join(", ")
+        );
+    }
+    match (&egress.proxy, egress.level.as_str()) {
+        (None, "proxy") => bail!("level proxy needs a proxy URL"),
+        (Some(_), level) if level != "proxy" => {
+            bail!("a proxy URL is set, so the level is proxy, not {level}")
+        }
+        (Some(proxy), _) if !is_http(proxy) => bail!(
+            "the proxy URL must start with http://, per ADR-1400 of tabkit. A SOCKS or https:// URL breaks Bun and the Docker daemon"
+        ),
+        (Some(proxy), _) if proxy.chars().any(char::is_whitespace) => {
+            bail!("percent encode spaces and control characters in the proxy URL")
+        }
+        _ => Ok(()),
+    }
+}
+
+/// The `host:port` of a URL, with port 80 when the URL has none.
+fn host_port(url: &str) -> Option<String> {
+    let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
+    let authority = rest.split('/').next()?;
+    let host_port = authority.rsplit('@').next()?;
+    if host_port.is_empty() {
+        return None;
+    }
+    let has_port = match host_port.rfind(']') {
+        Some(end) => host_port[end..].contains(':'),
+        None => host_port.contains(':'),
+    };
+    Some(if has_port {
+        host_port.to_owned()
+    } else {
+        format!("{host_port}:80")
+    })
+}
+
+/// Whether an HTTP proxy answers a CONNECT at this address. Any HTTP status counts, because the target is invalid.
+fn answers_connect(address: &str) -> bool {
+    let Some(target) = address.to_socket_addrs().ok().and_then(|mut a| a.next()) else {
+        return false;
+    };
+    let Ok(mut stream) = TcpStream::connect_timeout(&target, Duration::from_secs(3)) else {
+        return false;
+    };
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+    if stream
+        .write_all(b"CONNECT tabkit.invalid:443 HTTP/1.1\r\nHost: tabkit.invalid:443\r\n\r\n")
+        .is_err()
+    {
+        return false;
+    }
+    let mut head = [0_u8; 8];
+    stream
+        .read(&mut head)
+        .is_ok_and(|n| head[..n].starts_with(b"HTTP/1."))
+}
+
+/// The Talos machine config patch of the proxy, per ADR-1400. Each extra entry joins the bypass list.
+fn talos_patch(egress: &Egress, extra: &[&str]) -> Result<String> {
+    let Some(proxy) = &egress.proxy else {
+        bail!("no proxy is set. Talos needs a patch only at the proxy level");
+    };
+    if loopback_host(proxy).is_some() {
+        bail!(
+            "the proxy is a loopback address, and a Talos node cannot reach it. Use an address that the nodes reach"
+        );
+    }
+    let bypass = egress.bypass_with(extra);
+    let mut patch = String::from("machine:\n  env:\n");
+    for (upper, lower, value) in [
+        ("HTTP_PROXY", "http_proxy", proxy.as_str()),
+        ("HTTPS_PROXY", "https_proxy", proxy.as_str()),
+        ("NO_PROXY", "no_proxy", bypass.as_str()),
+    ] {
+        let value = json!(value);
+        writeln!(patch, "    {upper}: {value}")?;
+        writeln!(patch, "    {lower}: {value}")?;
+    }
+    Ok(patch)
+}
+
+/// The level and proxy URL that `egress setup` names, and whether it applies. With no level, it checks the file.
+type Chosen = Option<(String, Option<String>)>;
+
+fn setup_args(args: &[String]) -> Result<(Chosen, bool)> {
+    let mut rest: Vec<&str> = args.iter().map(String::as_str).collect();
+    let apply = if rest.last() == Some(&"--check") {
+        rest.pop();
+        false
+    } else {
+        true
+    };
+    let chosen = match rest.as_slice() {
+        [] => None,
+        [level] => Some(((*level).to_owned(), None)),
+        [level, proxy] => Some(((*level).to_owned(), Some((*proxy).to_owned()))),
+        _ => bail!("usage: just egress-setup [<level> [proxy-url]] [--check]"),
+    };
+    Ok((chosen, apply))
+}
+
 struct Report {
     apply: bool,
     gaps: u32,
@@ -236,8 +358,36 @@ fn staging() -> PathBuf {
         .join("tabkit")
 }
 
-fn step_file(report: &mut Report, egress: &Egress) -> Result<()> {
+fn step_file(report: &mut Report, egress: &Egress, chosen: bool) -> Result<()> {
     step("step 1: the egress file of this machine");
+    let text = fs::read_to_string(FILE).unwrap_or_default();
+    if parse(&text)
+        .iter()
+        .any(|(k, _)| k.eq_ignore_ascii_case("ALL_PROXY"))
+    {
+        report.gap(&format!(
+            "{FILE} sets ALL_PROXY. Go does not read it, so set HTTP_PROXY and HTTPS_PROXY, per ADR-1400"
+        ));
+    }
+    if chosen {
+        let current = Egress::from(&|_| None, &parse(&text));
+        let same = Path::new(FILE).is_file()
+            && current.level == egress.level
+            && current.proxy == egress.proxy
+            && current.bypass == egress.bypass
+            && current.mirror == egress.mirror;
+        if same {
+            ok(&format!("{FILE} holds level {}", egress.level));
+        } else {
+            report.gap(&format!("{FILE} does not hold level {}", egress.level));
+            if report.apply {
+                let file = staging().join("egress.env");
+                write_private(&file, egress.shell().replace("export ", ""))?;
+                report.install.push((file, FILE));
+            }
+        }
+        return Ok(());
+    }
     if Path::new(FILE).is_file() {
         ok(&format!("{FILE} is present, level {}", egress.level));
         return Ok(());
@@ -295,6 +445,17 @@ fn step_build(report: &mut Report, egress: &Egress) -> Result<()> {
         report.gap("cannot read the docker bridge gateway. Is the daemon running");
         return Ok(());
     };
+    if loopback_host(proxy).is_some()
+        && let Some(address) = host_port(&want)
+    {
+        if answers_connect(&address) {
+            ok(&format!("the loopback proxy answers CONNECT at {address}"));
+        } else {
+            report.gap(&format!(
+                "the proxy does not answer CONNECT at {address}, so a container cannot use it. Make the proxy client listen on the Docker bridge address too"
+            ));
+        }
+    }
     let mut current = read_config()?;
     let desired = [
         ("httpProxy", &want),
@@ -361,31 +522,47 @@ fn step_substituters(report: &mut Report, egress: &Egress) {
     }
 }
 
-fn setup(args: &[String]) -> Result<()> {
-    let apply = match args {
-        [] => true,
-        [option] if option == "--check" => false,
-        _ => bail!("usage: just egress-setup [--check]"),
+fn step_daemon_json(report: &mut Report, egress: &Egress) {
+    step("step 5: the proxy block of the Docker daemon");
+    let Ok(text) = fs::read_to_string(DAEMON_JSON) else {
+        ok(&format!("no {DAEMON_JSON}"));
+        return;
     };
-    let egress = Egress::load();
-    if !LEVELS.contains(&egress.level.as_str()) {
-        bail!(
-            "TABKIT_EGRESS is '{}'. Use one of {}",
-            egress.level,
-            LEVELS.join(", ")
-        );
-    }
-    if egress.level == "proxy" && egress.proxy.is_none() {
-        bail!("level proxy needs HTTPS_PROXY");
-    }
-    if egress
-        .proxy
-        .as_ref()
-        .is_some_and(|p| p.chars().any(char::is_whitespace))
+    let Ok(config) = serde_json::from_str::<Value>(&text) else {
+        report.gap(&format!("{DAEMON_JSON} is not valid JSON"));
+        return;
+    };
+    let Some(proxies) = config.get("proxies") else {
+        ok(&format!(
+            "{DAEMON_JSON} sets no proxy, so Docker reads the egress file"
+        ));
+        return;
+    };
+    let value = |key: &str| proxies.get(key).and_then(Value::as_str).unwrap_or_default();
+    let proxy = egress.proxy.as_deref().unwrap_or_default();
+    if value("http-proxy") == proxy
+        && value("https-proxy") == proxy
+        && value("no-proxy") == egress.bypass
     {
-        bail!("percent encode spaces and control characters in the proxy URL");
+        ok(&format!(
+            "the proxy block of {DAEMON_JSON} matches the egress file"
+        ));
+    } else {
+        report.gap(&format!(
+            "the proxy block of {DAEMON_JSON} differs from the egress file, and Docker reads it first. Remove the block or match it"
+        ));
     }
-    if egress.level == "direct" && !Path::new(FILE).is_file() {
+}
+
+fn setup(args: &[String]) -> Result<()> {
+    let (chosen, apply) = setup_args(args)?;
+    let mut egress = Egress::load();
+    if let Some((level, proxy)) = &chosen {
+        egress.level.clone_from(level);
+        egress.proxy.clone_from(proxy);
+    }
+    validate(&egress)?;
+    if chosen.is_none() && egress.level == "direct" && !Path::new(FILE).is_file() {
         ok("direct egress, and no egress file. Nothing to set up");
         return Ok(());
     }
@@ -394,10 +571,11 @@ fn setup(args: &[String]) -> Result<()> {
         gaps: 0,
         install: Vec::new(),
     };
-    step_file(&mut report, &egress)?;
+    step_file(&mut report, &egress, chosen.is_some())?;
     step_daemons(&mut report)?;
     step_build(&mut report, &egress)?;
     step_substituters(&mut report, &egress);
+    step_daemon_json(&mut report, &egress);
     if !report.install.is_empty() {
         println!();
         step("these files need root. Install them with:");
@@ -418,7 +596,8 @@ fn setup(args: &[String]) -> Result<()> {
     Ok(())
 }
 
-/// `tabkit-ops egress env` prints the shell exports, and `tabkit-ops egress setup` checks this machine.
+/// `tabkit-ops egress env` prints the shell exports, `setup` checks this machine or stages a level, and `talos`
+/// prints the Talos patch.
 pub fn run(args: &[String]) -> Result<()> {
     match args.split_first() {
         Some((verb, [])) if verb == "env" => {
@@ -426,7 +605,14 @@ pub fn run(args: &[String]) -> Result<()> {
             Ok(())
         }
         Some((verb, rest)) if verb == "setup" => setup(rest),
-        _ => bail!("usage: tabkit-ops egress env | setup [--check]"),
+        Some((verb, rest)) if verb == "talos" => {
+            let extra: Vec<&str> = rest.iter().map(String::as_str).collect();
+            print!("{}", talos_patch(&Egress::load(), &extra)?);
+            Ok(())
+        }
+        _ => bail!(
+            "usage: tabkit-ops egress env | setup [<level> [proxy-url]] [--check] | talos [bypass-entry...]"
+        ),
     }
 }
 
@@ -493,6 +679,97 @@ mod tests {
             "https://user:password@172.18.0.1:3128/"
         );
         assert!(loopback_host("http://proxy.corp:8080").is_none());
+    }
+
+    #[test]
+    fn the_bypass_list_has_no_leading_dot() {
+        let e = egress(
+            &[],
+            "NO_PROXY=.forge.internal,*.registry.internal,forge.internal\n",
+        );
+        assert!(
+            e.bypass.ends_with(",forge.internal,registry.internal"),
+            "{}",
+            e.bypass
+        );
+        assert!(e.bypass.split(',').all(|x| !x.starts_with('.')));
+        assert!(BASE.split(',').all(|x| !x.starts_with('.')));
+    }
+
+    #[test]
+    fn only_an_http_proxy_is_valid() {
+        let ok = egress(&[], "HTTPS_PROXY=http://proxy:3128\n");
+        assert!(validate(&ok).is_ok());
+        for bad in [
+            "socks5://proxy:1080",
+            "socks5h://proxy:1080",
+            "https://proxy:3129",
+        ] {
+            let e = egress(&[], &format!("HTTPS_PROXY={bad}\n"));
+            assert!(validate(&e).is_err(), "{bad}");
+        }
+        assert!(validate(&egress(&[], "TABKIT_EGRESS=proxy\n")).is_err());
+        assert!(
+            validate(&egress(
+                &[],
+                "TABKIT_EGRESS=internal\nHTTPS_PROXY=http://p:3128\n"
+            ))
+            .is_err()
+        );
+        assert!(validate(&egress(&[], "TABKIT_EGRESS=open\n")).is_err());
+    }
+
+    #[test]
+    fn setup_takes_a_level_and_a_proxy() {
+        let args =
+            |list: &[&str]| setup_args(&list.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>());
+        assert_eq!(args(&[]).ok(), Some((None, true)));
+        assert_eq!(args(&["--check"]).ok(), Some((None, false)));
+        assert_eq!(
+            args(&["proxy", "http://p:3128", "--check"]).ok(),
+            Some((
+                Some(("proxy".to_owned(), Some("http://p:3128".to_owned()))),
+                false
+            ))
+        );
+        assert_eq!(
+            args(&["internal"]).ok(),
+            Some((Some(("internal".to_owned(), None)), true))
+        );
+        assert!(args(&["proxy", "http://p:3128", "extra"]).is_err());
+    }
+
+    #[test]
+    fn finds_the_host_and_port_of_a_proxy() {
+        assert_eq!(
+            host_port("http://172.18.0.1:3128").as_deref(),
+            Some("172.18.0.1:3128")
+        );
+        assert_eq!(host_port("http://u:p@proxy/").as_deref(), Some("proxy:80"));
+        assert_eq!(
+            host_port("http://[::1]:8080").as_deref(),
+            Some("[::1]:8080")
+        );
+        assert_eq!(host_port("http://[::1]").as_deref(), Some("[::1]:80"));
+    }
+
+    #[test]
+    fn the_talos_patch_sets_both_cases() {
+        let patch = talos_patch(
+            &egress(
+                &[],
+                "HTTPS_PROXY=http://10.90.0.1:3128\nNO_PROXY=.forge.internal\n",
+            ),
+            &["10.0.10.11"],
+        )
+        .unwrap_or_default();
+        assert!(patch.starts_with("machine:\n  env:\n"));
+        assert!(patch.contains(r#"    HTTPS_PROXY: "http://10.90.0.1:3128""#));
+        assert!(patch.contains(r#"    https_proxy: "http://10.90.0.1:3128""#));
+        assert!(patch.contains(",forge.internal,10.0.10.11\""));
+        assert!(!patch.contains(",.forge.internal"));
+        assert!(talos_patch(&egress(&[], ""), &[]).is_err());
+        assert!(talos_patch(&egress(&[], "HTTPS_PROXY=http://127.0.0.1:3128\n"), &[]).is_err());
     }
 
     #[test]

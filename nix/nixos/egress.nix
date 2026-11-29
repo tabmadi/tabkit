@@ -10,21 +10,21 @@ let
 
   cfg = config.tabkit.egress;
   file = "/etc/tabkit/egress.env";
-  # The same base as the bypass function of tabkit-ops.
+  # The same base as the bypass function of tabkit-ops. A bare name matches the name and its subdomains, per ADR-1400.
   base = [
     "localhost"
     "127.0.0.1"
     "::1"
-    ".localhost"
-    ".localtest.me"
-    ".svc"
-    ".cluster.local"
+    "localtest.me"
+    "svc"
+    "cluster.local"
     "10.0.0.0/8"
     "172.16.0.0/12"
     "192.168.0.0/16"
     "fc00::/7"
   ];
-  bypass = lib.concatStringsSep "," (lib.unique (base ++ cfg.noProxy));
+  bare = entry: lib.removePrefix "." (lib.removePrefix "*." entry);
+  bypass = lib.concatStringsSep "," (lib.unique (base ++ map bare cfg.noProxy));
   closed = lib.elem cfg.level [
     "internal"
     "airgap"
@@ -110,6 +110,10 @@ in
       {
         assertion = cfg.level != "proxy" -> cfg.proxy == null;
         message = "tabkit.egress: `proxy` is set, so the level is `proxy`.";
+      }
+      {
+        assertion = cfg.proxy == null || lib.hasPrefix "http://" (lib.toLower cfg.proxy);
+        message = "tabkit.egress: the proxy URL starts with http://, per ADR-1400. A SOCKS or https:// URL breaks Bun and the Docker daemon.";
       }
       {
         assertion = cfg.proxy == null || !(lib.hasInfix "@" cfg.proxy);

@@ -54,6 +54,14 @@ assert refused {
 };
 assert refused {
   level = "proxy";
+  proxy = "socks5://proxy:1080";
+};
+assert refused {
+  level = "proxy";
+  proxy = "https://proxy:3129";
+};
+assert refused {
+  level = "proxy";
   environmentFile = "${keys}/cache.key";
 };
 assert refused {
@@ -111,7 +119,7 @@ pkgs.testers.runNixOSTest {
           enable = true;
           level = "proxy";
           proxy = "http://proxy:3128";
-          noProxy = [ "forge.internal" ];
+          noProxy = [ ".forge.internal" ];
         };
       };
 
@@ -158,6 +166,7 @@ pkgs.testers.runNixOSTest {
         assert "TABKIT_EGRESS=proxy" in env, env
         assert "HTTPS_PROXY=http://proxy:3128" in env, env
         assert "NO_PROXY=localhost,127.0.0.1," in env and ",forge.internal" in env, env
+        assert ",.forge.internal" not in env and ",.svc" not in env, env
         client.succeed("systemctl show nix-daemon -p EnvironmentFiles | grep -q /etc/tabkit/egress.env")
 
     with subtest("The client cannot reach the upstream directly"):
