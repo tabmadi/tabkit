@@ -37,6 +37,8 @@ The drivers:
 
 **The mirrors.** The Nix cache of [ADR-0600](0600-binary-cache.md) serves Nix paths. Every language package and every Helm chart is a fixed-output path, so the Nix cache serves them too. zot serves images. Forgejo serves Git.
 
+**The proxy.** [ADR-1400](1400-egress-proxy.md) decides the proxy URL scheme, the proxy that a site runs, and the link to it.
+
 **One file per machine.** `/etc/tabkit/egress.env` holds the settings as shell assignments.
 
 | Key | Holds |

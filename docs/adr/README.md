@@ -19,5 +19,6 @@ Each ADR has a one-sentence **Decides** line and ends with a flat **Rules** sect
 | [1100](1100-scope.md) | tabkit checks and generates from repository files, in rule groups that need their input, with citations and paths from each project |
 | [1200](1200-platform-commands.md) | The platform commands ship as the `tabkit-ops` binary in the `tabkit-platform` package, and a project holds only its data and its own logic |
 | [1300](1300-network-egress.md) | Machines read internal mirrors at four egress levels, and one file per machine holds the egress settings |
+| [1400](1400-egress-proxy.md) | Clients read one `http://` CONNECT proxy, a site proxy is Squid, and a link over a public network is kernel WireGuard |
 
 A new ADR starts from [`_template.md`](_template.md).
