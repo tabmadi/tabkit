@@ -82,6 +82,7 @@
           postgres = ./nix/nixos/postgres.nix;
           temporal = ./nix/nixos/temporal.nix;
           egress = ./nix/nixos/egress.nix;
+          egress-proxy = ./nix/nixos/egress-proxy.nix;
         };
 
         # The checks of the modules live here, not in the module that every repo imports. The nixosTests boot VMs.
@@ -225,6 +226,11 @@
                 inherit pkgs;
                 module = ./nix/nixos/egress.nix;
               };
+              egress-proxy = import ./nix/tests/egress-proxy.nix {
+                inherit pkgs;
+                module = ./nix/nixos/egress-proxy.nix;
+                egress = ./nix/nixos/egress.nix;
+              };
               nix-cache = import ./nix/tests/nix-cache.nix {
                 inherit pkgs;
                 module = nixCache;
@@ -256,6 +262,7 @@
                   ./nix/nixos/monitoring.nix
                   ./nix/nixos/cloudflare-origin.nix
                   ./nix/nixos/egress.nix
+                  ./nix/nixos/egress-proxy.nix
                 ];
               };
               temporal = import ./nix/tests/temporal.nix {

@@ -14,7 +14,7 @@ tabkit has one maintainer. It is free to use under the Apache License 2.0, and i
 | `formatter` | nixfmt |
 | `systems` | Linux, on x86-64 and ARM. Linux is the one supported platform |
 | Opt-in flake modules | `template` adds the `templates` output and the `lint-scope` check. `bun`, `go`, and `shell` serve a repo with that part. `deploy` serves a repo that deploys its own machines. Each one has a check |
-| NixOS modules | `server`, `microvm-host`, `mtls-gate`, `nix-cache`, `postgres`, `openbao`, `temporal`, `monitoring`, `cloudflare-origin`, `sops-guests`, and `egress`, for the machines that a repo runs. Each one has a nixosTest |
+| NixOS modules | `server`, `microvm-host`, `mtls-gate`, `nix-cache`, `postgres`, `openbao`, `temporal`, `monitoring`, `cloudflare-origin`, `sops-guests`, `egress`, and `egress-proxy`, for the machines that a repo runs. Each one has a nixosTest |
 | Binary cache | `nix-cache-push` in the dev shell, which `just cache-push` runs after the CI gate. The variables `NIX_CACHE_URL` and `NIX_CACHE_PUBLIC_KEY` of a repo turn it on |
 
 ## Getting started
@@ -227,6 +227,30 @@ modules = [
 ```
 
 At `internal` and `airgap`, the listed caches are the only substituters. A proxy URL with credentials goes into `environmentFile`, outside the Nix store.
+
+A site that runs its own proxy imports `egress-proxy`, per [ADR-1400](docs/adr/1400-egress-proxy.md). Squid forwards only to the listed hosts and only for the listed sources, with the cache off. Over a public network, it listens only on its WireGuard address:
+
+```nix
+modules = [
+  tabkit.nixosModules.egress-proxy
+  {
+    tabkit.egressProxy = {
+      enable = true;
+      listenAddress = "10.90.0.1";
+      sources = [ "10.90.0.0/24" ];
+      domains = [ ".github.com" "cache.nixos.org" ".docker.io" ];
+      wireguard = {
+        enable = true;
+        address = "10.90.0.1/24";
+        privateKeyFile = "/run/secrets/egress-proxy.key";
+        peers = [ { publicKey = "<node key>"; allowedIPs = [ "10.90.0.2/32" ]; } ];
+      };
+    };
+  }
+];
+```
+
+Each client sets `proxy = "http://10.90.0.1:3128"` in `tabkit.egress`, and its WireGuard peer for the proxy allows only `10.90.0.1/32`.
 
 On another machine, write the file by hand and run `tabkit-ops egress setup`. It writes the systemd drop-ins and the Docker build settings, and it prints the install commands that need root. `tabkit-ops egress env` prints the settings as shell exports.
 

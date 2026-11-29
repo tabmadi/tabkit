@@ -41,6 +41,8 @@ A module that guards a trust boundary must prove that it refuses what it must re
 
 **The egress of a machine is `nixosModules.egress`.** It writes the egress file of [ADR-1300](1300-network-egress.md) and loads it into each unit that fetches. At the `internal` and `airgap` levels, the internal caches are the only Nix substituters.
 
+**The egress proxy of a site is `nixosModules.egress-proxy`.** Squid forwards only to the hosts of the allow-list, for the listed sources, per [ADR-1400](1400-egress-proxy.md). Over a public network, it listens only on its WireGuard address.
+
 **Guest secrets from SOPS are `nixosModules.sops-guests`.** A repo names the content of each file of a guest. A change in an encrypted file restarts only the guests that read from it.
 
 | Option, under `tabkit.mtlsGate.<name>` | Sets |

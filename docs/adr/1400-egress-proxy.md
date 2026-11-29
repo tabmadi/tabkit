@@ -150,4 +150,4 @@ A network that detects WireGuard blocks the link, and tabkit offers no obfuscate
 - The bypass function writes each name without a leading dot.
 - `tabkit-ops egress setup` checks that a loopback proxy accepts CONNECT from the Docker bridge.
 - A Critical Squid advisory in a feature that the module keeps on moves the proxy host to g3proxy.
-- The nixosTest `egress` proves the proxy level through WireGuard, and each refusal of `nixosModules.egress-proxy`. `(CI: ci)`
+- The nixosTest `egress-proxy` proves the proxy level through WireGuard, and each refusal of `nixosModules.egress-proxy`. `(CI: ci)`
