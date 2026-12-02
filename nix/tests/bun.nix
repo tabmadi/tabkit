@@ -1,4 +1,4 @@
-# The check of the bun module of ADR-0400. A fixture flake runs its tests with the locked node_modules, offline.
+# The check of the bun module of ADR-1700. A fixture flake runs its tests with the locked node_modules, offline.
 {
   pkgs,
   inputs,

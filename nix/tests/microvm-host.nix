@@ -1,4 +1,4 @@
-# The nixosTest of the microVM host, per ADR-0500. A host runs two guests as nested microVMs. The test proves
+# The nixosTest of the microVM host, per ADR-1800. A host runs two guests as nested microVMs. The test proves
 # that only a declared flow crosses the host, that only a guest with egress reaches the network beyond it, that a
 # published port accepts only its sources, and that a guest reads its secrets, cannot change them, and gets a new value.
 { pkgs, module }:

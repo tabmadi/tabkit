@@ -1,11 +1,11 @@
-# ADR-0400: Opt-in flake modules
+# ADR-1700: Opt-in flake modules
 
 - **Status:** Accepted
 - **Decides:** Nix code that only some repos share ships as an opt-in flake-parts module, with a check that runs it on a fixture.
 
 ## Context
 
-The module of [ADR-0200](0200-module.md) holds only what every repo shares. Some Nix code is copied into some repos only:
+The module of [ADR-1500](1500-module.md) holds only what every repo shares. Some Nix code is copied into some repos only:
 
 | Code | Copies |
 | --- | --- |
@@ -24,8 +24,8 @@ The drivers:
 | Option | 1 One source | 2 Only what a repo uses | 3 Small repo code | 4 Tested | Verdict |
 | --- | --- | --- | --- | --- | --- |
 | A copy in each repo | No | Yes | No | Each copy tests itself, or not at all | Rejected. It is the drift that this ADR removes |
-| An option of the default module, off by default | Yes | No. Every repo evaluates the code, and every repo locks bun2nix | Yes | Yes | Rejected. It breaks the rule of ADR-0200 that the default module holds only what every repo shares |
-| A library of functions, such as `lib.mkTemplate` | Yes | Yes | No. Each repo joins the outputs by hand | Yes | Rejected. ADR-0200 rejects a library for the same reason |
+| An option of the default module, off by default | Yes | No. Every repo evaluates the code, and every repo locks bun2nix | Yes | Yes | Rejected. It breaks the rule of ADR-1500 that the default module holds only what every repo shares |
+| A library of functions, such as `lib.mkTemplate` | Yes | Yes | No. Each repo joins the outputs by hand | Yes | Rejected. ADR-1500 rejects a library for the same reason |
 | A separate flake for each part | Yes | Yes | Yes | Yes | Rejected. Each flake needs its own tags, lock, and gate, for two small modules |
 | **A `flakeModules.<name>` output of this flake** | **Yes** | **Yes. flake-parts loads a module only when a repo imports it** | **Yes** | **Yes** | **Chosen** |
 
@@ -63,7 +63,7 @@ A variant serves a template with a mode that adds folders, such as a host for a 
 | `tabkit.bun.install` | Read only. The attributes of a derivation that installs the locked `node_modules`, to extend with its own phases |
 | `tabkit.bun.check` | Read only. Makes a check from a name, a list of tools, and a command |
 
-**The go and shell modules have their own ADRs.** [ADR-0700](0700-go-module.md) holds the go module, and [ADR-0800](0800-shell-module.md) holds the shell module.
+**The go and shell modules have their own ADRs.** [ADR-2400](2400-go-module.md) holds the go module, and [ADR-2100](2100-shell-module.md) holds the shell module.
 
 **The bun module checks the version.** A repo with `packageManager` in `package.json` gets the check `bun-version`, which fails when that version differs from `tabkit.bun.package`.
 

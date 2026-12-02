@@ -35,7 +35,7 @@ The drivers:
 | L2 | `internal` | the same mirrors | an import job on a network with access |
 | L3 | `airgap` | the same mirrors | a bundle that a person carries in |
 
-**The mirrors.** The Nix cache of [ADR-0600](0600-binary-cache.md) serves Nix paths. Every language package and every Helm chart is a fixed-output path, so the Nix cache serves them too. zot serves images. Forgejo serves Git.
+**The mirrors.** The Nix cache of [ADR-2300](2300-binary-cache.md) serves Nix paths. Every language package and every Helm chart is a fixed-output path, so the Nix cache serves them too. zot serves images. Forgejo serves Git.
 
 **The proxy.** [ADR-1400](1400-egress-proxy.md) decides the proxy URL scheme, the proxy that a site runs, and the link to it.
 

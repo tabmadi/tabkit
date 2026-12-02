@@ -1,4 +1,4 @@
-# The image-versions check of the default module, per ADR-0200. A Dockerfile ARG must name the version of the dev shell.
+# The image-versions check of the default module, per ADR-1500. A Dockerfile ARG must name the version of the dev shell.
 {
   pkgs,
   inputs,

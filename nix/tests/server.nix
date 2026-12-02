@@ -1,4 +1,4 @@
-# The nixosTest of the server base, per ADR-0500. It proves that only a listed key logs in, and that the firewall
+# The nixosTest of the server base, per ADR-1800. It proves that only a listed key logs in, and that the firewall
 # refuses a port that no rule opens.
 { pkgs, module }:
 let

@@ -20,7 +20,8 @@ static ADR_FILE: LazyLock<Regex> =
 static BOLD_CELL: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^\| \*\*([^*|]+)\*\*").expect("a built-in pattern compiles"));
 static ADR_LINK: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"\[(\d{4})\]\(adr/(\d{4}-[a-z0-9-]+)\.md\)").expect("a built-in pattern compiles")
+    Regex::new(r"\[(\d{4})\]\((?:\.\./)?adr/(\d{4}-[a-z0-9-]+)\.md\)")
+        .expect("a built-in pattern compiles")
 });
 static MARKUP: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"[`*_]|\[([^\]]*)\]\([^)]*\)").expect("a built-in pattern compiles")
@@ -140,7 +141,7 @@ fn tool_register(ctx: &Ctx<'_>) -> Result<Vec<Finding>> {
     if !ctx.cfg.enabled(TOOLS) {
         return Ok(Vec::new());
     }
-    let register = one(ctx, TOOLS, "register", "docs/tool-register.md")?;
+    let register = one(ctx, TOOLS, "register", "docs/reference/tool-register.md")?;
     let dir = one(ctx, TOOLS, "adr-dir", "docs/adr")?;
     let Some(text) = ctx.repo.read(&register) else {
         return Ok(Vec::new());

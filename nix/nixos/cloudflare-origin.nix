@@ -1,4 +1,4 @@
-# An nginx origin behind the Cloudflare proxy, per ADR-0300. It ends TLS with the origin certificate and answers only
+# An nginx origin behind the Cloudflare proxy, per ADR-1600. It ends TLS with the origin certificate and answers only
 # a peer in the Cloudflare ranges. The module exposes the ranges, so the host can filter the same sources.
 {
   config,

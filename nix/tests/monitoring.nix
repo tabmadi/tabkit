@@ -1,4 +1,4 @@
-# The nixosTest of the monitoring module, per ADR-0300. It proves that both services refuse a remote client, that a
+# The nixosTest of the monitoring module, per ADR-1600. It proves that both services refuse a remote client, that a
 # stopped target fires the base alert, and that the alert reaches the mail server.
 { pkgs, module }:
 pkgs.testers.runNixOSTest {

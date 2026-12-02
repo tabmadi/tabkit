@@ -6,13 +6,13 @@ This guide is for any coding agent that works in this repo. `AGENTS.md` is the o
 
 ## Read first
 
-- [ADR-0900](docs/adr/0900-architecture.md): the crates, the repository model, the rule IDs, and the fixtures.
-- [ADR-0200](docs/adr/0200-module.md): what the module sets and the options a repo uses.
+- [ADR-2200](docs/adr/2200-architecture.md): the crates, the repository model, the rule IDs, and the fixtures.
+- [ADR-1500](docs/adr/1500-module.md): what the module sets and the options a repo uses.
 - [ADR-0000](docs/adr/0000-foundations.md): what this repo is and the ADR process.
-- [ADR-0300](docs/adr/0300-nixos-modules.md): the NixOS modules and their nixosTests.
-- [ADR-0400](docs/adr/0400-opt-in-flake-modules.md): the opt-in flake modules and their checks.
-- [ADR-0500](docs/adr/0500-self-hosted-machines.md): the server base, the microVM host, and the deploy.
-- [ADR-0600](docs/adr/0600-binary-cache.md): the binary cache, its push from CI, and its variables.
+- [ADR-1600](docs/adr/1600-nixos-modules.md): the NixOS modules and their nixosTests.
+- [ADR-1700](docs/adr/1700-opt-in-flake-modules.md): the opt-in flake modules and their checks.
+- [ADR-1800](docs/adr/1800-self-hosted-machines.md): the server base, the microVM host, and the deploy.
+- [ADR-2300](docs/adr/2300-binary-cache.md): the binary cache, its push from CI, and its variables.
 - [docs/adr/README.md](docs/adr/README.md): the ADR index. To check a convention, grep the `Rules` sections first.
 
 ## Write in Simple English
@@ -36,5 +36,5 @@ Every text follows the Simple English profile in [ADR-0001](docs/adr/0001-docume
 - After a deliberate change to the rule output, run `just bless` and review the diff of the `.expected` files.
 - `crates/rules` never depends on `crates/ops`, so a check cannot reach a cluster, per [ADR-1200](docs/adr/1200-platform-commands.md).
 - Before you finish a change, run `just check`. `just ci` runs the full sandboxed gate that CI runs, and the nested microVM test that CI cannot run.
-- Tag a release only after `just ci` passes on a Linux machine with KVM, per ADR-0500.
+- Tag a release only after `just ci` passes on a Linux machine with KVM, per ADR-1800.
 - Commit messages are a Conventional Commits title only, with no body. Never push unless asked to.

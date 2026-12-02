@@ -1,4 +1,4 @@
-# The nixosTest of the mTLS gate, per ADR-0300. It proves that a request reaches the upstream only
+# The nixosTest of the mTLS gate, per ADR-1600. It proves that a request reaches the upstream only
 # with a client certificate of the right CA, and only from an allowed host.
 { pkgs, module }:
 let

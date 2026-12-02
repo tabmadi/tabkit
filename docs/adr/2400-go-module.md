@@ -1,4 +1,4 @@
-# ADR-0700: Go module
+# ADR-2400: Go module
 
 - **Status:** Accepted
 - **Decides:** The opt-in `go` module ships the ruleguard rules and a golangci-lint wrapper that gives a repo config their store path.

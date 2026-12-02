@@ -1,4 +1,4 @@
-# OpenBao for one machine, per ADR-0300: Raft storage, TLS 1.3, a file audit log, and scheduled snapshots that are
+# OpenBao for one machine, per ADR-1600: Raft storage, TLS 1.3, a file audit log, and scheduled snapshots that are
 # encrypted before they reach a disk. The job signs in with a client certificate, so it holds no long-lived token.
 {
   config,

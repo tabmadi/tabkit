@@ -1,4 +1,4 @@
-# The nixosTest of the binary cache, per ADR-0600. A builder pushes a path, and a client fetches it with the key of
+# The nixosTest of the binary cache, per ADR-2300. A builder pushes a path, and a client fetches it with the key of
 # the cache. The test proves that a push needs a token, that a client refuses a path that the key did not sign, and
 # that the mirror serves a path of its upstream.
 { pkgs, module }:

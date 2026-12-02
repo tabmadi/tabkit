@@ -1,4 +1,4 @@
-# ADR-0500: Self-hosted machines
+# ADR-1800: Self-hosted machines
 
 - **Status:** Accepted
 - **Decides:** A repo that runs its own machine takes the server base, the microVM host, and the deploy from tabkit, and a test proves each refusal.
@@ -15,7 +15,7 @@ The drivers:
 2. **Declared flows.** Each connection between guests is declared once, and the host drops every other one.
 3. **Safe deploy.** A deploy that breaks SSH or the network rolls back with no action from a person.
 4. **No secret in the store.** A secret value never enters the Nix store, which every user of the machine can read.
-5. **Tested.** A test in CI boots the parts and asserts each refusal, per [ADR-0300](0300-nixos-modules.md).
+5. **Tested.** A test in CI boots the parts and asserts each refusal, per [ADR-1600](1600-nixos-modules.md).
 6. **Small repo code.** A repo states its guests, flows, and nodes, not the code that makes them.
 
 ### The guests
@@ -81,7 +81,7 @@ The forward chain accepts only three kinds of traffic. These are the declared fl
 
 Each guest reads its secrets at `/run/host-secrets`, a read-only share. A unit on the host copies each secret from its path into the share before the guest starts. The share is in `/run`, so no secret reaches a disk. The store and the secrets are shared with virtiofs, and `/var` of each guest is a volume.
 
-**The deploy is `flakeModules.deploy`.** It is an opt-in flake module of [ADR-0400](0400-opt-in-flake-modules.md), because a deploy is a flake output, not a NixOS option. Each node deploys one NixOS machine of the flake with deploy-rs, with magic rollback and auto rollback on. The checks of deploy-rs become checks of the repo. A node with `check = false` deploys, but stays out of those checks. A QEMU copy of a real node uses it, because each check evaluates the whole machine, and the real node already proves the same modules. `nix flake check` also evaluates every machine under `nixosConfigurations`, so a QEMU copy lives under another output, and `machine` names it.
+**The deploy is `flakeModules.deploy`.** It is an opt-in flake module of [ADR-1700](1700-opt-in-flake-modules.md), because a deploy is a flake output, not a NixOS option. Each node deploys one NixOS machine of the flake with deploy-rs, with magic rollback and auto rollback on. The checks of deploy-rs become checks of the repo. A node with `check = false` deploys, but stays out of those checks. A QEMU copy of a real node uses it, because each check evaluates the whole machine, and the real node already proves the same modules. `nix flake check` also evaluates every machine under `nixosConfigurations`, so a QEMU copy lives under another output, and `machine` names it.
 
 | Option, under `tabkit.deploy.nodes.<name>` | Sets |
 | --- | --- |

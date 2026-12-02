@@ -1,4 +1,4 @@
-# The nixosTest of the openbao module, per ADR-0300. It proves the TLS refusal, the audit log, the narrow snapshot
+# The nixosTest of the openbao module, per ADR-1600. It proves the TLS refusal, the audit log, the narrow snapshot
 # policy, that a snapshot on disk holds no plain data, and that a restore brings back a deleted secret.
 { pkgs, module }:
 let

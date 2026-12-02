@@ -1,4 +1,4 @@
-# The mTLS gate, per ADR-0300. nginx admits a request only with a client certificate from one CA,
+# The mTLS gate, per ADR-1600. nginx admits a request only with a client certificate from one CA,
 # and the firewall opens the port only to the listed source addresses.
 { config, lib, ... }:
 let

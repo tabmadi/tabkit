@@ -162,6 +162,8 @@ pub struct Adr {
     pub foreign: Vec<String>,
     /// Documents where every `ADR-NNNN` must resolve.
     pub reader_paths: Vec<String>,
+    /// The register that gives each number below 1000 one slug in every repo. A repo without it skips `adr/registry`.
+    pub registry: String,
 }
 
 impl Default for Adr {
@@ -182,6 +184,7 @@ impl Default for Adr {
             sections_exempt: strings(&["0000"]),
             foreign: Vec::new(),
             reader_paths: strings(&["docs/**", "README.md", "AGENTS.md"]),
+            registry: "docs/reference/adr-numbers.md".into(),
         }
     }
 }

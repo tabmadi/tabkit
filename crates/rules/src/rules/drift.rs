@@ -97,7 +97,7 @@ pub fn check(ctx: &Ctx<'_>) -> Result<Vec<Finding>> {
     let foundations_path = ctx
         .cfg
         .option_str(PRINCIPLES, "foundations")?
-        .unwrap_or_else(|| "docs/adr/0000-platform-foundations.md".to_owned());
+        .unwrap_or_else(|| "docs/adr/0000-foundations.md".to_owned());
     let dir = ctx
         .cfg
         .option_str(PRINCIPLES, "adr-dir")?

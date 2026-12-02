@@ -1,4 +1,4 @@
-# ADR-0900: Architecture
+# ADR-2200: Architecture
 
 - **Status:** Accepted
 - **Decides:** tabkit is one Rust binary that parses a repository once into a model and runs built-in rules with stable IDs over it.

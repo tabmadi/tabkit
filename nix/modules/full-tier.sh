@@ -1,4 +1,4 @@
-# The commands of one full tier, per ADR-0500. The wrapper of the module sets each FULL_TIER_ variable.
+# The commands of one full tier, per ADR-1800. The wrapper of the module sets each FULL_TIER_ variable.
 # Every command acts only on the QEMU process of this state folder, so a second lab on the machine stays safe.
 
 state=${FULL_TIER_STATE:-$HOME/.local/share/full-tier/$FULL_TIER_NAME}

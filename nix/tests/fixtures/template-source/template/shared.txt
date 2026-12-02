@@ -1,0 +1,2 @@
+# The shared files of the fixture template.
+shared.md

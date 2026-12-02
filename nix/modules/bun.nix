@@ -1,4 +1,4 @@
-# The Bun parts, per ADR-0400: Bun and bun2nix in the dev shell, the hook that keeps bun.nix in step with bun.lock,
+# The Bun parts, per ADR-1700: Bun and bun2nix in the dev shell, the hook that keeps bun.nix in step with bun.lock,
 # and the install and check helpers that give a build the locked node_modules without network.
 localInputs:
 { self, lib, ... }:

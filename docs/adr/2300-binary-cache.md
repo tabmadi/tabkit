@@ -1,4 +1,4 @@
-# ADR-0600: Binary cache
+# ADR-2300: Binary cache
 
 - **Status:** Accepted
 - **Decides:** A repo with two variables uses a binary cache on niks3 and S3, CI pushes with OIDC, and other repos run as before.

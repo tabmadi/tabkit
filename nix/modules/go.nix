@@ -1,4 +1,4 @@
-# The Go parts, per ADR-0700: the ruleguard rules, and a golangci-lint that finds them from a config in the repo.
+# The Go parts, per ADR-2400: the ruleguard rules, and a golangci-lint that finds them from a config in the repo.
 { lib, ... }:
 let
   inherit (lib) mkOption types;

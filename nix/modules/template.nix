@@ -1,4 +1,4 @@
-# The template scope, per ADR-0400: the lint-scope check and the templates output.
+# The template scope, per ADR-1700: the lint-scope check and the templates output.
 # A template imports it only from its template/ folder, so a project made from the template never loads it.
 {
   self,

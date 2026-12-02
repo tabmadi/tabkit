@@ -1,4 +1,4 @@
-# The base of a server, per ADR-0500: SSH with keys only, the nftables firewall, and Nix with flakes and a
+# The base of a server, per ADR-1800: SSH with keys only, the nftables firewall, and Nix with flakes and a
 # weekly garbage collection. A deploy tool reaches the server as root with a key.
 { config, lib, ... }:
 let

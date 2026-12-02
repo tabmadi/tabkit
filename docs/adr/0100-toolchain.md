@@ -26,7 +26,7 @@ This repo is also the toolchain that other repos import. The mechanism that pins
 
 ### Nix pins every tool
 
-`flake.nix` imports the module of this repo, per [ADR-0200](0200-module.md), so this repo uses the same dev shell, hooks, and checks as every other repo. `flake.lock` pins `nixpkgs` and every other input, so every engineer, CI run, and machine gets the same tools.
+`flake.nix` imports the module of this repo, per [ADR-1500](1500-module.md), so this repo uses the same dev shell, hooks, and checks as every other repo. `flake.lock` pins `nixpkgs` and every other input, so every engineer, CI run, and machine gets the same tools.
 
 | Tool | Owns |
 | --- | --- |

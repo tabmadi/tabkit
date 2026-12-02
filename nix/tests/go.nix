@@ -1,4 +1,4 @@
-# The check of the go module of ADR-0700. A stub linter prints the config that the wrapper gives it.
+# The check of the go module of ADR-2400. A stub linter prints the config that the wrapper gives it.
 {
   pkgs,
   inputs,

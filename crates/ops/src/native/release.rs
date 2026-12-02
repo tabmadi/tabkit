@@ -113,8 +113,6 @@ pub fn release() -> Result<()> {
         exec::output("bun", &["install", "--lockfile-only"])?;
         detail("refreshed bun.lock");
     }
-    fs::write(".template-version", format!("{version}\n"))?;
-    detail("stamped .template-version");
     step("rendering CHANGELOG.md");
     let changelog = exec::output("cog", &["changelog"])?;
     fs::write("CHANGELOG.md", &changelog)?;
@@ -132,7 +130,6 @@ pub fn release() -> Result<()> {
         detail(
             "  git checkout infra/helm apps/*/package.json bun.lock CHANGELOG.md   discards them",
         );
-        detail("  git checkout .template-version 2>/dev/null || rm -f .template-version");
         return Ok(());
     }
     exec::status("git", &["add", "-A"], &[])?;

@@ -1,4 +1,4 @@
-# The check of the sops-guests module, per ADR-0500. It evaluates the module with small stand-ins for sops-nix and the
+# The check of the sops-guests module, per ADR-1800. It evaluates the module with small stand-ins for sops-nix and the
 # microVM host, and proves that a change in one encrypted file changes the revision of its guest only.
 { pkgs, module }:
 let

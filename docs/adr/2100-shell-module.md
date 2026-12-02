@@ -1,17 +1,17 @@
-# ADR-0800: Shell module
+# ADR-2100: Shell module
 
 - **Status:** Accepted
 - **Decides:** The opt-in `shell` module adds shfmt, shellcheck, and a format hook for a repo that keeps shell scripts.
 
 ## Context
 
-A repo with many shell scripts needs a formatter and a linter. A repo without scripts needs neither, so the default module of [ADR-0200](0200-module.md) does not hold them.
+A repo with many shell scripts needs a formatter and a linter. A repo without scripts needs neither, so the default module of [ADR-1500](1500-module.md) does not hold them.
 
 | Option | Verdict |
 | --- | --- |
 | The tools and the hook in each repo | Rejected. The copies drift |
 | The tools in the default module | Rejected. A repo without scripts pays for them |
-| **An opt-in module** | **Chosen, per [ADR-0400](0400-opt-in-flake-modules.md)** |
+| **An opt-in module** | **Chosen, per [ADR-1700](1700-opt-in-flake-modules.md)** |
 
 ## Decision
 

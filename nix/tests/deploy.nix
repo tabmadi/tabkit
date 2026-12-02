@@ -1,4 +1,4 @@
-# The check of the deploy module of ADR-0500. A fixture flake deploys one small machine, and the check asserts the
+# The check of the deploy module of ADR-1800. A fixture flake deploys one small machine, and the check asserts the
 # rollback settings, keeps a node with `check = false` out of the checks, and runs the checks of deploy-rs.
 {
   pkgs,

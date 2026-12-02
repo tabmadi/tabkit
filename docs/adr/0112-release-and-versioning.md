@@ -1,4 +1,4 @@
-# ADR-1000: Releases
+# ADR-0112: Releases
 
 - **Status:** Accepted
 - **Decides:** Every version is 0.y.z with a plain tag, any release may break a repository, and a repository pins a tag in its flake input.

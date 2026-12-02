@@ -1,4 +1,4 @@
-# The push to the binary cache of ADR-0600. It runs after `just ci` in a CI job, and pushes only the paths that the job
+# The push to the binary cache of ADR-2300. It runs after `just ci` in a CI job, and pushes only the paths that the job
 # built itself: a path from a public cache is never pushed again. Without a cache URL or an OIDC token it does nothing,
 # so a fork, a pull request, and a project without a cache stay unchanged.
 { pkgs }:

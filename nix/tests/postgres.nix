@@ -1,4 +1,4 @@
-# The nixosTest of the postgres module, per ADR-0300. It proves the refusals of TLS and SCRAM, the roles from a secret,
+# The nixosTest of the postgres module, per ADR-1600. It proves the refusals of TLS and SCRAM, the roles from a secret,
 # and a pgBackRest backup and restore on PostgreSQL 19, with a row that only the archived WAL holds.
 { pkgs, module }:
 let

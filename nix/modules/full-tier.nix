@@ -1,4 +1,4 @@
-# The full tier of a self-hosted repo, per ADR-0500: the real host in QEMU with two mirrored disks, its installer, its
+# The full tier of a self-hosted repo, per ADR-1800: the real host in QEMU with two mirrored disks, its installer, its
 # install, its deploy, and its stop. Each tier is one package, `full-tier-<name>`.
 localInputs:
 {

@@ -1,4 +1,4 @@
-# The deploy of NixOS machines, per ADR-0500. Each node deploys one nixosConfiguration of the flake with deploy-rs.
+# The deploy of NixOS machines, per ADR-1800. Each node deploys one nixosConfiguration of the flake with deploy-rs.
 # A deploy that loses SSH rolls back by itself, and a check proves the deploy before a push.
 localInputs:
 {

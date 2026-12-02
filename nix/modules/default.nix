@@ -1,7 +1,12 @@
-# The shared toolchain, per ADR-0200: the base dev shell, the git hooks, and the checks of every repo.
+# The shared toolchain, per ADR-1500: the base dev shell, the git hooks, and the checks of every repo.
 # The tabkit flake applies its own inputs, so a repo never adds git-hooks.nix or tabkit itself.
 localInputs:
-{ self, lib, ... }:
+{
+  self,
+  lib,
+  inputs,
+  ...
+}:
 let
   inherit (lib) mkOption types;
 in
@@ -20,6 +25,9 @@ in
     }:
     let
       cfg = config.tabkit;
+
+      # Pins the template of the repo and compares the shared files, per the template ADR of the repo.
+      templateTool = import ./template-tool.nix { inherit pkgs; };
 
       # The configs in .config/ that a tool finds only through an environment variable or a flag.
       configEnv.GITLEAKS_CONFIG = ".config/gitleaks.toml";
@@ -219,6 +227,13 @@ in
             description = "The tabkit binary. A repo can set another build.";
           };
         };
+        templateDrift = mkOption {
+          type = types.bool;
+          # A repo with template/shared.txt is a template: the source of the shared files, not a copy of them.
+          default = !(builtins.pathExists "${self}/template/shared.txt");
+          defaultText = lib.literalMD "true, unless the repo has `template/shared.txt`";
+          description = "Whether `nix flake check` compares the shared files with the input `template`, when the repo has that input.";
+        };
         check = mkOption {
           type = types.raw;
           readOnly = true;
@@ -240,6 +255,7 @@ in
             (import ./nix-cache-push.nix { inherit pkgs; })
             commitRange
             (import ./labels.nix { inherit pkgs; })
+            templateTool
           ]
           ++ lib.optional cfg.rules.enable cfg.rules.package
           ++ cfg.packages;
@@ -297,6 +313,12 @@ in
               exit 1
             fi
           '';
+        }
+        // lib.optionalAttrs (cfg.templateDrift && inputs ? template) {
+          # A shared file that differs from the pinned template fails the gate until `just template-sync` copies it.
+          template-drift = check "template-drift" [
+            templateTool
+          ] "tabkit-template drift --source ${inputs.template}";
         }
         // lib.optionalAttrs cfg.rules.enable {
           # tabkit reads the recipes through `just`.

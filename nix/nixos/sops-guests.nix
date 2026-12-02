@@ -1,4 +1,4 @@
-# SOPS templates mapped to the secret shares of microVM guests, per ADR-0500. A repo imports sops-nix and names the
+# SOPS templates mapped to the secret shares of microVM guests, per ADR-1800. A repo imports sops-nix and names the
 # content of each file. A change in an encrypted file restarts only the guests that read from it.
 {
   config,

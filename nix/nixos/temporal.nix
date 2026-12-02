@@ -1,4 +1,4 @@
-# The Temporal server on PostgreSQL, per ADR-0300. A oneshot unit creates or upgrades both schemas before the server
+# The Temporal server on PostgreSQL, per ADR-1600. A oneshot unit creates or upgrades both schemas before the server
 # starts. Every database connection verifies TLS, and the password reaches the server only at run time.
 {
   config,

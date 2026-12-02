@@ -1,4 +1,4 @@
-# The shell parts, per ADR-0800: shfmt and shellcheck in the dev shell, and the hook that keeps scripts formatted.
+# The shell parts, per ADR-2100: shfmt and shellcheck in the dev shell, and the hook that keeps scripts formatted.
 { lib, ... }:
 let
   inherit (lib) mkOption types;

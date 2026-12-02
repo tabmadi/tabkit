@@ -1,4 +1,4 @@
-# ADR-0200: Module
+# ADR-1500: Module
 
 - **Status:** Accepted
 - **Decides:** tabkit is one flake-parts module that sets the base dev shell, the shared hooks, and the shared checks, and a repo extends it through options.

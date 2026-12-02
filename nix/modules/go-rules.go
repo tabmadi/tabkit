@@ -1,6 +1,6 @@
 //go:build ruleguard
 
-// Package gorules holds the gocritic ruleguard rules of the go module, per ADR-0700.
+// Package gorules holds the gocritic ruleguard rules of the go module, per ADR-2400.
 package gorules
 
 import "github.com/quasilyte/go-ruleguard/dsl"

@@ -23,13 +23,13 @@ A platform template holds scripts that create clusters, promote images, sign rel
 
 **A project script has a small shell library.** `tabkit-ops lib` prints the folder of `bootstrap.sh`, `log.sh`, and `cluster.sh`. It holds helpers for project scripts, and no command.
 
-**The rules stay read-only.** `crates/rules` does not depend on `crates/ops`, per [ADR-0900](0900-architecture.md).
+**The rules stay read-only.** `crates/rules` does not depend on `crates/ops`, per [ADR-2200](2200-architecture.md).
 
 ## Consequences
 
 A fix to a platform command reaches a project when the project moves its tabkit pin.
 
-The commands and the charts of a project must agree on the layout of the repository. A release that changes this layout can fail the gate of a project, per [ADR-1000](1000-releases.md).
+The commands and the charts of a project must agree on the layout of the repository. A release that changes this layout can fail the gate of a project, per [ADR-0112](0112-release-and-versioning.md).
 
 ## Rules
 

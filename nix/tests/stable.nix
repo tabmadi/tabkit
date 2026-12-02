@@ -1,4 +1,4 @@
-# The check of ADR-0300 that every NixOS module evaluates on the stable release that machines run. It evaluates one
+# The check of ADR-1600 that every NixOS module evaluates on the stable release that machines run. It evaluates one
 # machine with each module turned on. It builds nothing of that machine.
 {
   pkgs,

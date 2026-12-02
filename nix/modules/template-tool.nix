@@ -1,0 +1,98 @@
+# `tabkit-template` pins the template that a repo came from, and lists or copies the files that the repo shares with it.
+# The template is the input `template` of flake.nix, which is not a flake. Its `template/shared.txt` lists the shared files.
+{ pkgs }:
+pkgs.writeShellApplication {
+  name = "tabkit-template";
+  runtimeInputs = [
+    pkgs.jq
+    pkgs.diffutils
+    pkgs.coreutils
+  ];
+  text = ''
+    usage() {
+      echo "Use: tabkit-template pin <rev> | drift [--source <path>] | sync | source-url" >&2
+      exit 2
+    }
+    lock=flake.lock
+    has_input() {
+      if ! jq -e '.nodes.template' "$lock" >/dev/null 2>&1; then
+        echo "flake.lock has no input named template. Add it to flake.nix and run nix flake lock." >&2
+        exit 1
+      fi
+    }
+    origin() {
+      jq -r '.nodes.template.original | if .type == "github" then "github:\(.owner)/\(.repo)" else error("the input template is not on GitHub") end' "$lock"
+    }
+    # The pinned template in the Nix store. Nix fetches it once and reads the store copy after that.
+    pinned() {
+      nix eval --raw --impure --expr \
+        "(builtins.fetchTree (builtins.fromJSON (builtins.readFile ./$lock)).nodes.template.locked).outPath"
+    }
+    # Prints each shared path that differs from the template at $1, and returns 1 when there is one.
+    differing() {
+      local src=$1 list status=0
+      list="$src/template/shared.txt"
+      if [ ! -f "$list" ]; then
+        echo "The pinned template has no template/shared.txt." >&2
+        exit 1
+      fi
+      while IFS= read -r path; do
+        case "$path" in
+        "" | "#"*) continue ;;
+        esac
+        if [ ! -f "$path" ] || ! cmp -s "$src/$path" "$path"; then
+          echo "$path"
+          status=1
+        fi
+      done <"$list"
+      return "$status"
+    }
+
+    case "''${1:-}" in
+    pin)
+      [ $# -eq 2 ] || usage
+      has_input
+      prefetch=$(nix flake prefetch --json "$(origin)/$2")
+      locked=$(jq -c '.locked + { narHash: .hash }' <<<"$prefetch")
+      tmp=$(mktemp)
+      jq --argjson locked "$locked" '.nodes.template.locked = $locked' "$lock" >"$tmp"
+      mv "$tmp" "$lock"
+      echo "Pinned the template at $(jq -r .rev <<<"$locked")."
+      ;;
+    drift)
+      if [ "''${2:-}" = "--source" ] && [ $# -eq 3 ]; then
+        src=$3
+      elif [ $# -eq 1 ]; then
+        has_input
+        src=$(pinned)
+      else
+        usage
+      fi
+      if ! paths=$(differing "$src"); then
+        while IFS= read -r path; do
+          echo "$path: differs from the pinned template" >&2
+        done <<<"$paths"
+        echo "Run just template-sync to copy the pinned version of each file." >&2
+        exit 1
+      fi
+      ;;
+    sync)
+      [ $# -eq 1 ] || usage
+      has_input
+      src=$(pinned)
+      paths=$(differing "$src" || true)
+      while IFS= read -r path; do
+        [ -n "$path" ] || continue
+        install -D -m 644 "$src/$path" "$path"
+        echo "copied $path"
+      done <<<"$paths"
+      ;;
+    source-url)
+      [ $# -eq 1 ] || usage
+      has_input
+      jq -r '.nodes.template.original | "https://github.com/\(.owner)/\(.repo).git"' "$lock"
+      ;;
+    *) usage ;;
+    esac
+  '';
+}

@@ -1,4 +1,4 @@
-# The check of the full-tier module, per ADR-0500. A fixture flake builds one tier. The check proves that a start
+# The check of the full-tier module, per ADR-1800. A fixture flake builds one tier. The check proves that a start
 # refuses to run without free memory, and that a stop never touches a QEMU process of another state folder.
 {
   pkgs,

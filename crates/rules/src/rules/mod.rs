@@ -115,6 +115,10 @@ pub const RULES: &[(&str, &str)] = &[
     ),
     ("adr/related", "Every ADR in the Related header exists"),
     (
+        "adr/registry",
+        "An ADR below 1000 has the number and slug of its topic in the ADR register",
+    ),
+    (
         "adr/sections",
         "ADR sections keep the configured order and end with Rules",
     ),

@@ -21,6 +21,8 @@ dir = "apps/frontend/src/messages"
 tests = ["**/*.test.ts", "e2e/**/*.spec.ts"]
 ```
 
+`registry` in the `[adr]` table names the ADR number register, by default `docs/reference/adr-numbers.md`. A repo without the file skips `adr/registry`.
+
 A `[rules]` table sets the citation and the paths of one rule or one group. A finding prints the citation at its end:
 
 ```toml

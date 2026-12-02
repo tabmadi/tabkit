@@ -8,9 +8,9 @@ tabkit has one maintainer. It is free to use under the Apache License 2.0, and i
 
 | Part | Holds |
 | --- | --- |
-| Dev shell | `just`, cocogitto, rumdl, gitleaks, dprint, the `tabkit` binary, `commit-range`, nixd, and nixfmt, plus the tools of the repo |
+| Dev shell | `just`, cocogitto, rumdl, gitleaks, dprint, the `tabkit` binary, `commit-range`, `tabkit-template`, nixd, and nixfmt, plus the tools of the repo |
 | Git hooks | tabkit, rumdl, dprint, nixfmt, `just --fmt`, gitleaks, `cog verify`, `cog check`, and `just ci` |
-| Checks | `lint-prose`, `lint-md`, `lint-secrets`, `lint-data`, `lint-nix`, `lint-just`, and `lint-workflows` |
+| Checks | `lint-prose`, `lint-md`, `lint-secrets`, `lint-data`, `lint-nix`, `lint-just`, and `lint-workflows`. A repo with an input named `template` also gets `template-drift` |
 | `formatter` | nixfmt |
 | `systems` | Linux, on x86-64 and ARM. Linux is the one supported platform |
 | Opt-in flake modules | `template` adds the `templates` output and the `lint-scope` check. `bun`, `go`, and `shell` serve a repo with that part. `deploy` serves a repo that deploys its own machines. Each one has a check |
@@ -67,7 +67,7 @@ tabkit has one maintainer. It is free to use under the Apache License 2.0, and i
 
 ## Opt-in flake modules
 
-A repo imports one of these beside the default module only when it has the part. [ADR-0400](docs/adr/0400-opt-in-flake-modules.md) lists the options of each module.
+A repo imports one of these beside the default module only when it has the part. [ADR-1700](docs/adr/1700-opt-in-flake-modules.md) lists the options of each module.
 
 `template` adds the `templates` output and the `lint-scope` check. A repo imports it from its `template/` folder, so a copy of the repo never loads it:
 
@@ -106,9 +106,22 @@ imports = [ tabkit.flakeModules.deploy ];
 tabkit.deploy.nodes.host.hostname = "203.0.113.10";
 ```
 
+## Template pins
+
+A repo made from a template pins that template as the input `template` of `flake.nix`, with `flake = false`. `flake.lock` holds the commit. The template lists the files that a copy keeps identical in its own `template/shared.txt`.
+
+| Command | Does |
+| --- | --- |
+| `tabkit-template pin <rev>` | Pins the input `template` to one commit |
+| `tabkit-template drift` | Lists each shared file that differs from the pinned commit, and fails when one does |
+| `tabkit-template sync` | Copies each shared file that differs from the pinned commit |
+| `tabkit-template source-url` | Prints the clone URL of the template |
+
+The `template-drift` check runs `drift` in the sandbox, so a shared file that differs fails `nix flake check`. A repo with its own `template/shared.txt` is a template, the source of its shared files, so the check is off there by default.
+
 ## NixOS modules
 
-A repo that runs its own machines on NixOS imports a module in its host configuration. The toolchain module never loads them. [ADR-0300](docs/adr/0300-nixos-modules.md) and [ADR-0500](docs/adr/0500-self-hosted-machines.md) list the options of each module.
+A repo that runs its own machines on NixOS imports a module in its host configuration. The toolchain module never loads them. [ADR-1600](docs/adr/1600-nixos-modules.md) and [ADR-1800](docs/adr/1800-self-hosted-machines.md) list the options of each module.
 
 `server` sets SSH with keys only, the nftables firewall, and Nix with flakes. `microvm-host` runs each guest as a microVM with one routed tap, and the host drops every connection between guests that no flow declares:
 
@@ -177,7 +190,7 @@ The key is a path at run time, such as a file that sops-nix writes. The module r
 
 ## The binary cache
 
-`nix-cache` serves the paths that CI builds, from a bucket on SeaweedFS, and mirrors the public cache for one network. [ADR-0600](docs/adr/0600-binary-cache.md) lists its options:
+`nix-cache` serves the paths that CI builds, from a bucket on SeaweedFS, and mirrors the public cache for one network. [ADR-2300](docs/adr/2300-binary-cache.md) lists its options:
 
 ```nix
 modules = [
@@ -270,7 +283,7 @@ The `tabkit` binary is in the dev shell of every repo that imports the module.
 | `construct` | Intensifiers, hedges, meta-commentary, chronology, status words, planned work, and dated headings |
 | `char` | The em dash, en dash, ellipsis, and curly quotes, in every text file |
 | `comment` | Block length, paragraphs, commented-out code, author lines, banners, uncited `TODO`s, and doc comments that restate the name |
-| `adr` | The header, the one-sentence Decides line, the index, references, Related, the section order, and the adoption, deferral, and tool registers |
+| `adr` | The header, the one-sentence Decides line, the index, references, Related, the section order, the ADR number register, and the adoption, deferral, and tool registers |
 | `docs` | Genre directories, the docs root, repeated filenames, single-file directories, links to untracked files, and documents that repeat the ADR set |
 | `requirement` | In `requirements.md` and `docs/requirements/`: the prefix, the row form, the EARS keyword, and an ID that a test cites. The rules act only when a requirements file exists |
 | `annotation` | A `(CI: <task>)` annotation names a recipe in `justfile` |

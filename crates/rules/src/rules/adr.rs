@@ -133,6 +133,47 @@ pub fn check(ctx: &Ctx<'_>) -> Vec<Finding> {
         ));
     }
     out.extend(references(ctx, &set));
+    out.extend(registry(ctx, &set));
+    out
+}
+
+/// `adr/registry`: an ADR numbered below 1000 has the number and the slug that the register gives its topic.
+fn registry(ctx: &Ctx<'_>, set: &Set<'_>) -> Vec<Finding> {
+    let path = ctx.cfg.adr.registry.as_str();
+    let Some(register) = ctx.docs.get(path) else {
+        return Vec::new();
+    };
+    let mut slugs: BTreeMap<String, String> = BTreeMap::new();
+    for t in &register.tables {
+        for r in &t.rows {
+            let first = r.cells.first().map_or("", String::as_str);
+            if NUMBER.is_match(first)
+                && let Some(slug) = t.cell(r, "Slug")
+            {
+                slugs.insert(first.to_owned(), slug.trim().trim_matches('`').to_owned());
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for (id, &file) in set.adrs.iter().filter(|(id, _)| id.as_str() < "1000") {
+        let name = file.rsplit('/').next().unwrap_or(file);
+        let slug = name.trim_end_matches(".md").get(5..).unwrap_or("");
+        match slugs.get(id) {
+            None => out.push(Finding::new(
+                file,
+                0,
+                "adr/registry",
+                format!("ADR-{id} has no row in {path}. Use a number of its topic, or a local number from 1000 up"),
+            )),
+            Some(want) if want != "*" && want != slug => out.push(Finding::new(
+                file,
+                0,
+                "adr/registry",
+                format!("{path} gives ADR-{id} the slug `{want}`"),
+            )),
+            Some(_) => {}
+        }
+    }
     out
 }
 

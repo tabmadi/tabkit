@@ -1,4 +1,4 @@
-# A binary cache for the repos that set its variables, per ADR-0600. niks3 stores the paths that CI builds in an S3 bucket, and CI
+# A binary cache for the repos that set its variables, per ADR-2300. niks3 stores the paths that CI builds in an S3 bucket, and CI
 # pushes with the OIDC token of GitHub Actions, so no secret lives in a workflow. ncps mirrors the public cache.
 localInputs:
 {

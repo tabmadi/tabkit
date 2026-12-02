@@ -1,4 +1,4 @@
-# tabkit ships its binary and the shared toolchain as a flake-parts module, and checks itself with both, per ADR-0200.
+# tabkit ships its binary and the shared toolchain as a flake-parts module, and checks itself with both, per ADR-1500.
 {
   description = "Opinionated checks, generators, and a Nix toolchain for a repository";
 
@@ -12,24 +12,24 @@
       url = "github:cachix/git-hooks.nix";
       inputs.nixpkgs.follows = "nixpkgs";
     };
-    # The bun module of ADR-0400. bun.nix lists every package of bun.lock, so a check installs them without network.
+    # The bun module of ADR-1700. bun.nix lists every package of bun.lock, so a check installs them without network.
     bun2nix = {
       url = "github:nix-community/bun2nix";
       inputs.nixpkgs.follows = "nixpkgs";
     };
-    # The deploy module of ADR-0500. A deploy that loses SSH rolls back by itself.
+    # The deploy module of ADR-1800. A deploy that loses SSH rolls back by itself.
     deploy-rs = {
       url = "github:serokell/deploy-rs";
       inputs.nixpkgs.follows = "nixpkgs";
     };
-    # The nix-cache module of ADR-0600 imports the NixOS module of niks3.
+    # The nix-cache module of ADR-2300 imports the NixOS module of niks3.
     niks3 = {
       url = "github:Mic92/niks3";
       inputs.nixpkgs.follows = "nixpkgs";
     };
-    # The check of ADR-0300 evaluates every NixOS module on the stable release that machines run.
+    # The check of ADR-1600 evaluates every NixOS module on the stable release that machines run.
     nixos-stable.url = "github:NixOS/nixpkgs/nixos-26.05";
-    # The microvm-host module of ADR-0500 runs each guest with microvm.nix.
+    # The microvm-host module of ADR-1800 runs each guest with microvm.nix.
     microvm = {
       url = "github:microvm-nix/microvm.nix";
       inputs.nixpkgs.follows = "nixpkgs";
@@ -55,7 +55,7 @@
         imports = [ module ];
         flake.flakeModules = {
           default = module;
-          # The opt-in modules of ADR-0400. A repo imports one only when it has the part.
+          # The opt-in modules of ADR-1700. A repo imports one only when it has the part.
           full-tier = fullTier;
           inherit
             bun
@@ -69,7 +69,7 @@
         # A repo that builds with its own bun2nix keeps the same Linux-only fetch.
         flake.lib.bunLinuxOnly = import ./nix/modules/bun-linux-only.nix;
 
-        # The NixOS modules of ADR-0300 and ADR-0500. A repo imports one only on a machine that it runs.
+        # The NixOS modules of ADR-1600 and ADR-1800. A repo imports one only on a machine that it runs.
         flake.nixosModules = {
           mtls-gate = ./nix/nixos/mtls-gate.nix;
           server = ./nix/nixos/server.nix;
@@ -186,6 +186,14 @@
               module-template = import ./nix/tests/template.nix {
                 inherit pkgs inputs template;
               };
+              module-template-drift = import ./nix/tests/template-drift.nix {
+                inherit
+                  pkgs
+                  inputs
+                  module
+                  template
+                  ;
+              };
               module-image-versions = import ./nix/tests/image-versions.nix {
                 inherit pkgs inputs module;
               };
@@ -284,7 +292,7 @@
               };
             };
 
-            # The nested test of ADR-0500 boots guests inside a test VM. It is not a CI check: a GitHub runner is a
+            # The nested test of ADR-1800 boots guests inside a test VM. It is not a CI check: a GitHub runner is a
             # VM itself, and a guest at that depth does not boot. `just ci` builds it on a Linux machine with KVM.
             packages = {
               default = tabkitPackage;

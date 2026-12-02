@@ -1,4 +1,4 @@
-# PostgreSQL for one machine, per ADR-0300: SCRAM on every network connection, with TLS where the network is shared, roles from a secret at run
+# PostgreSQL for one machine, per ADR-1600: SCRAM on every network connection, with TLS where the network is shared, roles from a secret at run
 # time, and continuous WAL archiving with a scheduled full backup through pgBackRest.
 {
   config,

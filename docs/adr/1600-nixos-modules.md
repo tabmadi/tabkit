@@ -1,4 +1,4 @@
-# ADR-0300: NixOS modules
+# ADR-1600: NixOS modules
 
 - **Status:** Accepted
 - **Decides:** tabkit ships opt-in NixOS modules for the machines that a repo runs, and a nixosTest in CI proves each refusal of each module.
@@ -17,13 +17,13 @@ A module that guards a trust boundary must prove that it refuses what it must re
 
 ## Decision
 
-**A NixOS module is a separate output.** It is `nixosModules.<name>` of the tabkit flake, from the file `nixos/<name>.nix`. The flake-parts module of [ADR-0200](0200-module.md) never imports it, so a repo without machines never loads it.
+**A NixOS module is a separate output.** It is `nixosModules.<name>` of the tabkit flake, from the file `nixos/<name>.nix`. The flake-parts module of [ADR-1500](1500-module.md) never imports it, so a repo without machines never loads it.
 
 **Its options are under `tabkit.`** in the option tree of NixOS. So a name never clashes with an option of nixpkgs.
 
 **Every module has a nixosTest.** The test is `tests/<name>.nix`, and it is a check of the own flake of tabkit on Linux. It boots VMs, and it asserts each refusal of the module, not only the path that succeeds.
 
-**CI runs every test, except the nested test of [ADR-0500](0500-self-hosted-machines.md).** The workflow gives the runner KVM, and `just ci` runs the tests with the other checks. Nix caches a test whose inputs did not change, so a local run repeats only a changed test.
+**CI runs every test, except the nested test of [ADR-1800](1800-self-hosted-machines.md).** The workflow gives the runner KVM, and `just ci` runs the tests with the other checks. Nix caches a test whose inputs did not change, so a local run repeats only a changed test.
 
 **A secret never enters the Nix store.** A module takes a key as a path string at run time, and it asserts that the path is outside the store. A certificate is public, so it can be a path in the store.
 
@@ -69,7 +69,7 @@ CI takes longer, because each test boots VMs. GitHub does not bill a public repo
 - A NixOS module is `nixosModules.<name>` from `nixos/<name>.nix`, and the flake-parts module never imports it.
 - Every option of a NixOS module is under `tabkit.` and has a description.
 - Every NixOS module has a nixosTest in `tests/<name>.nix` that asserts each refusal of the module. `(CI: ci)`
-- The CI runner has KVM, so `just ci` runs every nixosTest, except the nested test of ADR-0500. `(CI: ci)`
+- The CI runner has KVM, so `just ci` runs every nixosTest, except the nested test of ADR-1800. `(CI: ci)`
 - A module takes a secret as a path at run time, outside the Nix store, and asserts it.
 - An upstream behind `mtls-gate` listens only on the loopback address.
 - A new NixOS module bumps the minor version.

@@ -1,4 +1,4 @@
-# The microVM host, per ADR-0500. The host runs each guest as a microVM with one routed tap. No bridge joins two
+# The microVM host, per ADR-1800. The host runs each guest as a microVM with one routed tap. No bridge joins two
 # guests, so every packet between guests crosses the forward chain of the host, and only the declared flows pass.
 localInputs:
 {

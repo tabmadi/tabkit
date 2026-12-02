@@ -1,4 +1,4 @@
-# The check of the template module of ADR-0400. A fixture flake imports it, and the check asserts what it outputs.
+# The check of the template module of ADR-1700. A fixture flake imports it, and the check asserts what it outputs.
 {
   pkgs,
   inputs,

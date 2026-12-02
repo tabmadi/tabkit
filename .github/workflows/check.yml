@@ -1,6 +1,6 @@
 # The CI gate. It runs `just ci` inside the dev shell, the same command as the pre-push hook.
-# The repository variables NIX_CACHE_URL and NIX_CACHE_PUBLIC_KEY turn on the binary cache of ADR-0600.
-# The nixosTests of ADR-0300 boot VMs, so the runner needs KVM.
+# The repository variables NIX_CACHE_URL and NIX_CACHE_PUBLIC_KEY turn on the binary cache of ADR-2300.
+# The nixosTests of ADR-1600 boot VMs, so the runner needs KVM.
 
 name: check
 

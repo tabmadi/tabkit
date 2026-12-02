@@ -1,4 +1,4 @@
-# The nixosTest of the cloudflare-origin module, per ADR-0300. It proves that a listed source reaches the upstream over
+# The nixosTest of the cloudflare-origin module, per ADR-1600. It proves that a listed source reaches the upstream over
 # TLS, that any other source is refused, and that the upstream sees the address of the peer.
 { pkgs, module }:
 let

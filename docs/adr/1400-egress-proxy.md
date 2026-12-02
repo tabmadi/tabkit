@@ -25,7 +25,7 @@ The decision drivers:
 3. **No third-party service at run time.** A pull of an image or a Git fetch never depends on a service that the site does not run.
 4. **One allow-list.** One place decides which upstream hosts the site reaches.
 5. **A low exit cost.** A change of the proxy or of the link changes no client.
-6. **A proof.** A nixosTest proves each refusal, per [ADR-0300](0300-nixos-modules.md).
+6. **A proof.** A nixosTest proves each refusal, per [ADR-1600](1600-nixos-modules.md).
 
 ## Considered options
 

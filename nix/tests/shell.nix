@@ -1,4 +1,4 @@
-# The check of the shell module of ADR-0800. A fixture flake must hold both tools and the hook at the set indent.
+# The check of the shell module of ADR-2100. A fixture flake must hold both tools and the hook at the set indent.
 {
   pkgs,
   inputs,

@@ -1,4 +1,4 @@
-# The nixosTest of the temporal module, per ADR-0300. It proves the schema setup on PostgreSQL 19 over verified TLS,
+# The nixosTest of the temporal module, per ADR-1600. It proves the schema setup on PostgreSQL 19 over verified TLS,
 # that a second run of the setup changes nothing, and that the server serves a namespace.
 {
   pkgs,

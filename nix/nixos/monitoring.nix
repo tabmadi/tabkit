@@ -1,4 +1,4 @@
-# Prometheus and Alertmanager for one machine, per ADR-0300, with the base alerts of a server. Both listen on the
+# Prometheus and Alertmanager for one machine, per ADR-1600, with the base alerts of a server. Both listen on the
 # loopback address only. A repo adds its own scrape jobs and rule files.
 {
   config,

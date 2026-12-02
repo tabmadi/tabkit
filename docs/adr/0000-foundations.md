@@ -9,7 +9,7 @@ A group of repos with one toolchain shape needs the same Nix code in each repo: 
 
 ## Decision
 
-tabkit holds the Rust binary of checks and generators, per [ADR-0900](0900-architecture.md), and the Nix code that every repo shares, per [ADR-0200](0200-module.md). One tag ships both, so a change to a rule and to a module reaches a repo through one pin. It also ships opt-in NixOS modules for the machines that a repo runs, per [ADR-0300](0300-nixos-modules.md). A repo imports it and adds only its language tools. The docs and the configs stay in each repo, because a reader needs them in place.
+tabkit holds the Rust binary of checks and generators, per [ADR-2200](2200-architecture.md), and the Nix code that every repo shares, per [ADR-1500](1500-module.md). One tag ships both, so a change to a rule and to a module reaches a repo through one pin. It also ships opt-in NixOS modules for the machines that a repo runs, per [ADR-1600](1600-nixos-modules.md). A repo imports it and adds only its language tools. The docs and the configs stay in each repo, because a reader needs them in place.
 
 **It is opinionated.** A default is a decision. The code is public under the Apache License 2.0. It has one maintainer and makes no promise of support or compatibility.
 
