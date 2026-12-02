@@ -117,7 +117,7 @@ A repo made from a template pins that template as the input `template` of `flake
 | `tabkit-template sync` | Copies each shared file that differs from the pinned commit |
 | `tabkit-template source-url` | Prints the clone URL of the template |
 
-The `template-drift` check runs `drift` in the sandbox, so a shared file that differs fails `nix flake check`. A repo with its own `template/shared.txt` is a template, the source of its shared files, so the check is off there by default.
+A project lists the shared files that it changed on purpose in `.config/template-keep.txt`, one path for each line, and `drift` and `sync` skip them. The `template-drift` check runs `drift` in the sandbox, so a shared file that differs fails `nix flake check`. A repo with its own `template/shared.txt` is a template, the source of its shared files, so the check is off there by default.
 
 ## NixOS modules
 

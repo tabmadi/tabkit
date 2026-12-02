@@ -1,9 +1,11 @@
 # `tabkit-template` pins the template that a repo came from, and lists or copies the files that the repo shares with it.
 # The template is the input `template` of flake.nix, which is not a flake. Its `template/shared.txt` lists the shared files.
+# A project lists the shared files that it changed on purpose in `.config/template-keep.txt`, and drift and sync skip them.
 { pkgs }:
 pkgs.writeShellApplication {
   name = "tabkit-template";
   runtimeInputs = [
+    pkgs.gnugrep
     pkgs.jq
     pkgs.diffutils
     pkgs.coreutils
@@ -29,9 +31,13 @@ pkgs.writeShellApplication {
         "(builtins.fetchTree (builtins.fromJSON (builtins.readFile ./$lock)).nodes.template.locked).outPath"
     }
     # Prints each shared path that differs from the template at $1, and returns 1 when there is one.
+    # A path in .config/template-keep.txt belongs to the project, so it is never compared.
     differing() {
-      local src=$1 list status=0
+      local src=$1 list status=0 keep=""
       list="$src/template/shared.txt"
+      if [ -f .config/template-keep.txt ]; then
+        keep=$(grep -v -e '^#' -e '^$' .config/template-keep.txt || true)
+      fi
       if [ ! -f "$list" ]; then
         echo "The pinned template has no template/shared.txt." >&2
         exit 1
@@ -40,6 +46,9 @@ pkgs.writeShellApplication {
         case "$path" in
         "" | "#"*) continue ;;
         esac
+        if grep -qxF -- "$path" <<<"$keep"; then
+          continue
+        fi
         if [ ! -f "$path" ] || ! cmp -s "$src/$path" "$path"; then
           echo "$path"
           status=1

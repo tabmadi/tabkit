@@ -1,5 +1,5 @@
 # The check of the template pin of ADR-1500. A copy that matches the pinned template passes, a changed copy fails,
-# and a template, which holds template/shared.txt, has no drift check of itself.
+# a file that the copy keeps on purpose is skipped, and a template, which holds template/shared.txt, has no drift check of itself.
 {
   pkgs,
   inputs,
@@ -36,6 +36,7 @@ let
 
   copy = flake ./fixtures/template-copy [ ];
   drifted = flake ./fixtures/template-drifted [ ];
+  kept = flake ./fixtures/template-kept [ ];
   source = flake ./fixtures/template-source [ template ];
 in
 pkgs.runCommand "module-template-drift"
@@ -44,6 +45,7 @@ pkgs.runCommand "module-template-drift"
   }
   ''
     test -e ${copy.checks.${system}.template-drift}
+    test -e ${kept.checks.${system}.template-drift}
     grep -q "shared.md: differs from the pinned template" $refused/testBuildFailure.log
     ${
       if source.checks.${system} ? template-drift then
