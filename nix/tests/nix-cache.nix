@@ -97,11 +97,18 @@ pkgs.testers.runNixOSTest {
 
   testScript = ''
     start_all()
+    # A unit can be active before its port answers. So the test waits for each service to answer a request.
+    # harmonia starts on the first request to its socket, so its service is inactive until the request below.
+    upstream.wait_for_unit("harmonia.socket")
+    upstream.wait_until_succeeds("curl -sf http://localhost:5000/nix-cache-info")
     cache.wait_for_unit("seaweedfs.service")
+    cache.wait_for_open_port(8333)
     cache.wait_for_unit("niks3.service")
-    cache.wait_for_unit("nginx.service")
+    cache.wait_for_open_port(5751)
     cache.wait_for_unit("ncps.service")
-    upstream.wait_for_unit("harmonia.service")
+    cache.wait_until_succeeds("curl -sf http://127.0.0.1:8501/nix-cache-info")
+    cache.wait_for_unit("nginx.service")
+    cache.wait_until_succeeds("curl -sf http://mirror/nix-cache-info")
     builder.wait_for_unit("multi-user.target")
     client.wait_for_unit("multi-user.target")
 
