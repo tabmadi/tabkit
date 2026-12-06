@@ -443,7 +443,7 @@ pub fn renovate() -> Result<()> {
     envs.push(("RENOVATE_REPOSITORIES".into(), repository.clone()));
     envs.push((
         "RENOVATE_CONFIG_FILE".into(),
-        ".config/renovate.json".into(),
+        ".config/renovate-global.json".into(),
     ));
     let variable = |name: &str| std::env::var(name).ok().filter(|v| !v.is_empty());
     if let (Some(user), Some(token)) = (variable("DOCKERHUB_USERNAME"), variable("DOCKERHUB_TOKEN"))
