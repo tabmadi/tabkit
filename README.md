@@ -112,7 +112,8 @@ A repo made from a template pins that template as the input `template` of `flake
 
 | Command | Does |
 | --- | --- |
-| `tabkit-template pin <rev>` | Pins the input `template` to one commit. With `TABKIT_CACHE_URL` set, it pushes the pinned source to that Nix cache for an offline runner |
+| `tabkit-template pin <rev>` | Pins the input `template` to one commit, then seeds the cache |
+| `tabkit-template seed [--check]` | With `TABKIT_CACHE_URL` set, pushes every locked input that the cache lacks, for an offline runner. `--check` lists them and fails |
 | `tabkit-template drift` | Lists each shared file that differs from the pinned commit, and fails when one does |
 | `tabkit-template sync` | Copies each shared file that differs from the pinned commit |
 | `tabkit-template source-url` | Prints the clone URL of the template |
