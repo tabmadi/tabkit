@@ -35,9 +35,9 @@ pkgs.writeShellApplication {
       nix eval --raw --impure --expr \
         "(builtins.fetchTree (builtins.fromJSON (builtins.readFile ./$lock)).nodes.template.locked).outPath"
     }
-    # Each locked input of the flake in the Nix store, one path on each line.
+    # Each locked input of the flake in the Nix store, one path on each line. The flake's own source is not an input.
     input_paths() {
-      nix flake archive --json | jq -r '[.. | objects | select(has("path")) | .path] | unique | .[]'
+      nix flake archive --json | jq -r '[.inputs | .. | objects | select(has("path")) | .path] | unique | .[]'
     }
     # Pushes each locked input that the cache at TABKIT_CACHE_URL lacks. With `check`, lists them and fails instead.
     seed() {
