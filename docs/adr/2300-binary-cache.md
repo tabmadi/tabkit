@@ -77,5 +77,6 @@ A workstation reads the cache only when its `nix.conf` lists the URL and the pub
 - A repo turns the cache on with the variables `NIX_CACHE_URL` and `NIX_CACHE_PUBLIC_KEY`, never with a value in a committed file.
 - Only the default branch of a listed GitHub account pushes, with the OIDC token of the job.
 - `nix-cache-push` never fails a gate.
+- A runner that cannot reach GitHub takes a new template pin only from its cache. So `tabkit-template pin` pushes the pinned source when `TABKIT_CACHE_URL` is set, with the token in `TABKIT_CACHE_TOKEN_FILE`. It fails when that token is missing.
 - A key or a token of the cache is a path at run time, outside the Nix store, and the module asserts it.
 - The nixosTest `nix-cache` runs in CI. `(CI: ci)`
