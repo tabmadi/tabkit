@@ -394,20 +394,6 @@ fn is_sprint(title: &str) -> bool {
         && rest[6..].bytes().all(|b| b.is_ascii_digit())
 }
 
-/// The open sprints that sort before the current one, as `(id, title)`.
-fn ended<'a>(milestones: &'a Value, title: &str) -> Vec<(u64, &'a str)> {
-    milestones
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|m| {
-            let name = m["title"].as_str()?;
-            (m["state"] == "open" && is_sprint(name) && name < title)
-                .then_some((m["id"].as_u64()?, name))
-        })
-        .collect()
-}
-
 /// The Monday of the sprint that holds today. The latest sprint in any repository decides the cadence.
 fn sprint_start(client: &Client, org: &str, repos: &[String], today: &str) -> Result<String> {
     let mut latest = String::new();
@@ -441,64 +427,8 @@ fn sprint_start(client: &Client, org: &str, repos: &[String], today: &str) -> Re
     Ok(start)
 }
 
-/// One open issue of an ended sprint. The team decides it by hand before the next sprint starts.
-struct Leftover {
-    repo: String,
-    sprint: String,
-    number: u64,
-    title: String,
-}
-
-/// The ended sprints of one repository and their open issues. A sprint with none can be closed.
-fn ended_sprints(
-    client: &Client,
-    base: &str,
-    repo: &str,
-    title: &str,
-) -> Result<(Vec<u64>, Vec<Leftover>)> {
-    let milestones = client.fetch(
-        "GET",
-        &format!("{base}/milestones?state=all&limit=50"),
-        None,
-    )?;
-    let mut empty = Vec::new();
-    let mut left = Vec::new();
-    for (id, name) in ended(&milestones, title) {
-        let issues = client.fetch(
-            "GET",
-            &format!("{base}/issues?state=open&type=issues&milestones={id}&limit=50"),
-            None,
-        )?;
-        let open: Vec<Leftover> = issues
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|i| {
-                Some(Leftover {
-                    repo: repo.to_string(),
-                    sprint: name.to_string(),
-                    number: i["number"].as_u64()?,
-                    title: i["title"].as_str().unwrap_or_default().to_string(),
-                })
-            })
-            .collect();
-        if open.is_empty() {
-            empty.push(id);
-        }
-        left.extend(open);
-    }
-    Ok((empty, left))
-}
-
-/// Creates the sprint in one repository if it is missing, and closes each ended sprint with no open issue.
-fn start_repo(
-    client: &Client,
-    base: &str,
-    repo: &str,
-    title: &str,
-    due: &str,
-    empty: &[u64],
-) -> Result<()> {
+/// Creates the sprint in one repository if it is missing.
+fn start_repo(client: &Client, base: &str, repo: &str, title: &str, due: &str) -> Result<()> {
     let milestones = client.fetch(
         "GET",
         &format!("{base}/milestones?state=all&limit=50"),
@@ -516,21 +446,11 @@ fn start_repo(
         )?;
         detail(&format!("{repo}: created {title}"));
     }
-    for id in empty {
-        client.fetch(
-            "PATCH",
-            &format!("{base}/milestones/{id}"),
-            Some(r#"{"state": "closed"}"#),
-        )?;
-        detail(&format!(
-            "{repo}: closed an ended sprint with no open issue"
-        ));
-    }
     Ok(())
 }
 
-/// Starts the sprint that holds today. It moves no issue. It refuses while an ended sprint still has an open issue,
-/// and lists those issues, so the team decides each one: the next sprint, the backlog, or closed.
+/// Starts the sprint that holds today in every repository. It moves no issue and closes no sprint. An open issue of an
+/// ended sprint stays there until the team moves it, per ADR-0115.
 pub fn sprint() -> Result<()> {
     let (Some(url), Some(token)) = (variable("FORGE_URL"), variable("FORGE_TOKEN")) else {
         bail!("FORGE_URL or FORGE_TOKEN unset. No sprint is started");
@@ -560,35 +480,9 @@ pub fn sprint() -> Result<()> {
     let title = format!("Sprint {}", date(&["-d", &start, "+%G-W%V"])?);
     let last_day = date(&["-d", &format!("{start} + 13 days"), "+%F"])?;
     let due = format!("{last_day}T23:59:59Z");
-    let mut empty = Vec::new();
-    let mut left = Vec::new();
-    for repo in &repos {
-        let (ids, open) = ended_sprints(&client, &format!("repos/{org}/{repo}"), repo, &title)?;
-        empty.push(ids);
-        left.extend(open);
-    }
-    if !left.is_empty() {
-        for l in &left {
-            detail(&format!(
-                "{}#{} in {}: {}",
-                l.repo, l.number, l.sprint, l.title
-            ));
-        }
-        bail!(
-            "{} open issue(s) in ended sprints. Move each one to the next sprint, send it back to the backlog, or close it. Then run this again",
-            left.len()
-        );
-    }
     step(&format!("starting {title}, {start} to {last_day}"));
-    for (repo, ids) in repos.iter().zip(&empty) {
-        start_repo(
-            &client,
-            &format!("repos/{org}/{repo}"),
-            repo,
-            &title,
-            &due,
-            ids,
-        )?;
+    for repo in &repos {
+        start_repo(&client, &format!("repos/{org}/{repo}"), repo, &title, &due)?;
     }
     ok(&format!(
         "{title} is the current sprint in {} repository(s)",
@@ -612,20 +506,6 @@ mod tests {
         ] {
             assert!(!is_sprint(title), "{title}");
         }
-    }
-
-    #[test]
-    fn an_ended_sprint_is_open_and_earlier() {
-        let list = json!([
-            {"id": 1, "title": "Sprint 2026-W43", "state": "open"},
-            {"id": 2, "title": "Sprint 2026-W45", "state": "closed"},
-            {"id": 3, "title": "Sprint 2026-W47", "state": "open"},
-            {"id": 4, "title": "Backlog", "state": "open"}
-        ]);
-        assert_eq!(
-            ended(&list, "Sprint 2026-W47"),
-            vec![(1, "Sprint 2026-W43")]
-        );
     }
 
     #[test]
