@@ -1494,7 +1494,7 @@ fn warm_list(text: &str, tier: &str) -> Vec<String> {
         .filter_map(|l| {
             let mut words = l.split_whitespace();
             let (first, image) = (words.next()?, words.next()?);
-            (first == "base" || tier == "full").then(|| image.to_string())
+            (first == "base" || (first == "full" && tier == "full")).then(|| image.to_string())
         })
         .collect()
 }
@@ -1798,7 +1798,7 @@ mod tests {
 
     #[test]
     fn the_base_tier_warms_only_its_images() {
-        let text = "# header\n\nbase a:1\nfull b:1\n";
+        let text = "# header\n\nbase a:1\nfull b:1\ndeployed c:1\n";
         assert_eq!(warm_list(text, "base"), vec!["a:1"]);
         assert_eq!(warm_list(text, "full"), vec!["a:1", "b:1"]);
     }
