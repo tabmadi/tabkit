@@ -300,11 +300,7 @@ pub fn platform_deploy(cluster: &Cluster, chart: &str) -> Result<()> {
         pause_app(cluster, &app)?;
     }
     step(&format!("helm upgrade {chart} from the working tree"));
-    let ctx = cluster.ctx();
-    exec::output(
-        "helm",
-        &["--kube-context", &ctx, "dependency", "update", &dir],
-    )?;
+    super::cluster::chart_deps(&dir)?;
     let mut args = vec![
         "upgrade",
         "--install",

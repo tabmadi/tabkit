@@ -1468,7 +1468,26 @@ pub fn require_tools(tools: &[&str]) -> Result<()> {
     Ok(())
 }
 
+/// True when `helm dependency list` reports each dependency as `ok`: its archive in `charts/` matches the lock.
+fn deps_vendored(listing: &str) -> bool {
+    let rows: Vec<&str> = listing
+        .lines()
+        .skip(1)
+        .filter(|line| !line.trim().is_empty())
+        .collect();
+    !rows.is_empty()
+        && rows
+            .iter()
+            .all(|row| row.split_whitespace().last() == Some("ok"))
+}
+
+/// The dependencies of a chart. A vendored archive is used as it is, so a closed site needs no chart repository.
 pub fn chart_deps(chart: &str) -> Result<()> {
+    if exec::lossy("helm", &["dependency", "list", chart])
+        .is_some_and(|listing| deps_vendored(&listing))
+    {
+        return Ok(());
+    }
     if exec::succeeds("helm", &["dependency", "build", chart]) {
         return Ok(());
     }
@@ -1990,5 +2009,15 @@ mod tests {
             serde_json::json!({ "repositories": ["library/traefik", "frontend", "bitnami/redis"] });
         let refs = "base traefik:v3\n";
         assert_eq!(unlisted_repositories(&catalog, refs), vec!["bitnami/redis"]);
+    }
+
+    #[test]
+    fn a_vendored_chart_needs_no_repository() {
+        let ok = "NAME\tVERSION\tREPOSITORY\tSTATUS\ncilium\t1.20.5\thttps://helm.cilium.io\tok\n";
+        let missing =
+            "NAME\tVERSION\tREPOSITORY\tSTATUS\ncilium\t1.20.5\thttps://helm.cilium.io\tmissing\n";
+        assert!(deps_vendored(ok));
+        assert!(!deps_vendored(missing));
+        assert!(!deps_vendored("WARNING: no dependencies at charts\n"));
     }
 }
