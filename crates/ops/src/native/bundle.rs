@@ -134,7 +134,7 @@ fn export(args: &[String]) -> Result<()> {
                     "all",
                     "--preserve-digests",
                     &format!("docker://{name}"),
-                    &format!("oci:{}:image", path_str(&layout)?),
+                    &format!("dir:{}", path_str(&layout)?),
                 ],
                 &[],
             )?;
@@ -220,7 +220,7 @@ fn import(args: &[String]) -> Result<()> {
                     "all",
                     "--preserve-digests",
                     tls,
-                    &format!("oci:{}:image", path_str(&layout)?),
+                    &format!("dir:{}", path_str(&layout)?),
                     &format!("docker://{registry}/{name}"),
                 ],
                 &[],

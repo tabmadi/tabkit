@@ -270,7 +270,7 @@ On another machine, run `tabkit-ops egress setup <level> [proxy-url]`. It stages
 
 `tabkit-ops egress talos [bypass-entry...]` prints the Talos machine config patch of the proxy, with both letter cases and the bypass list of this machine. Add the API endpoint and the node addresses of the cluster as entries.
 
-`tabkit-ops bundle export <file> --key <key> --images <list> [installable...]` writes a signed Nix closure, the flake inputs, each image as an OCI layout, and a git bundle. `tabkit-ops bundle import <file> --registry <host> --forge <url>` loads them inside the site. The site trusts the public half of the key.
+`tabkit-ops bundle export <file> --key <key> --images <list> [installable...]` writes a signed Nix closure, the flake inputs, each image in the `dir` format of skopeo, which keeps its digest, and a git bundle. `tabkit-ops bundle import <file> --registry <host> --forge <url>` loads them inside the site. The site trusts the public half of the key.
 
 ## Checks and generators
 

@@ -60,7 +60,7 @@ The file is absent on a machine with direct internet. The dev shell loads it. Th
 
 **A local cluster starts from the mirror too.** With a registry mirror, `tabkit-ops cluster up` runs zot from its copy on the mirror. zot syncs each upstream host of `infra/local/image-refs.txt` from the path of that host on the mirror. kind starts from the node image that `infra/local/kind.yaml` pins, through the mirror. So a runner inside the gap starts a cluster with no upstream.
 
-**A bundle carries the mirrors across an air gap.** `tabkit-ops bundle export` writes the Nix closure as a signed file cache, each image as an OCI layout, a git bundle, and a manifest of the pins. `tabkit-ops bundle import` loads each part into the Nix store, the registry, and the forge.
+**A bundle carries the mirrors across an air gap.** `tabkit-ops bundle export` writes the Nix closure as a signed file cache, each image, a git bundle, and a manifest of the pins. Each image is in the `dir` format of skopeo. That format keeps each manifest as upstream wrote it, so an image in the Docker format keeps its digest. `tabkit-ops bundle import` loads each part into the Nix store, the registry, and the forge.
 
 **Some services need the internet for their purpose.** They run only on the side with access, or a site replaces them.
 
