@@ -86,7 +86,8 @@ fn plan(
     digest_of: &mut dyn FnMut(&str) -> Result<String>,
 ) -> Result<(Vec<String>, usize)> {
     let (mut drop, mut kept) = (Vec::new(), 0);
-    let mut held = BTreeSet::new();
+    // A pinned digest keeps its signature and attestations, even when no commit tag names it any more.
+    let mut held = pins.digests.clone();
     for tag in tags.iter().filter(|tag| is_commit(tag)) {
         let digest = digest_of(tag)?;
         if pins.tags.contains(tag) || recent.contains(tag) || pins.digests.contains(&digest) {
@@ -282,6 +283,16 @@ mod tests {
         let (drop, kept) = run_plan(&tags, &pins, &[]);
         assert_eq!(drop, vec![commit('d'), sig('d')]);
         assert_eq!(kept, 2);
+    }
+
+    #[test]
+    fn a_pinned_digest_keeps_its_signature_with_no_tag() {
+        let mut pins = Pins::default();
+        pins.digests.insert(digest('e'));
+        let tags = [sig('e'), sig('d')];
+        let (drop, kept) = run_plan(&tags, &pins, &[]);
+        assert_eq!(drop, vec![sig('d')]);
+        assert_eq!(kept, 1);
     }
 
     #[test]
