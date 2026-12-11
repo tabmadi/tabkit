@@ -60,6 +60,8 @@ The file is absent on a machine with direct internet. The dev shell loads it. Th
 
 **A local cluster starts from the mirror too.** With a registry mirror, `tabkit-ops cluster up` runs zot from its copy on the mirror. zot syncs each upstream host of `infra/local/image-refs.txt` from the path of that host on the mirror. kind starts from the node image that `infra/local/kind.yaml` pins, through the mirror. So a runner inside the gap starts a cluster with no upstream.
 
+**One image list feeds the mirror, and two checks keep it whole.** `infra/local/image-refs.txt` holds every third-party image that a cluster renders. Its `deployed` tier holds the images that only a deployed environment renders, and a site bundle carries the whole list. With `TABKIT_CLUSTER_STRICT=1`, `tabkit-ops cluster up` syncs only the repositories of the list, so CI fails on an unlisted image as a closed site does. Without it, the local cluster stays open, and `cluster up` warns about each repository that the list misses. `tabkit-ops image-audit <env>` compares the images that the pods of an environment run with the list. It finds an image that an operator creates at runtime, which no chart renders.
+
 **A bundle carries the mirrors across an air gap.** `tabkit-ops bundle export` writes the Nix closure as a signed file cache, each image, a git bundle, and a manifest of the pins. Each image is in the `dir` format of skopeo. That format keeps each manifest as upstream wrote it, so an image in the Docker format keeps its digest. `tabkit-ops bundle import` loads each part into the Nix store, the registry, and the forge.
 
 **Some services need the internet for their purpose.** They run only on the side with access, or a site replaces them.
@@ -88,3 +90,5 @@ The level with no network fails on any fetch that the bundle does not hold. The 
 - At the `internal` and `airgap` levels, the internal caches are the only Nix substituters.
 - A new tool for egress needs a new decision, and the options table above records the tools that lost.
 - The nixosTest `egress` proves the `proxy` level and the `airgap` level. `(CI: ci)`
+- CI starts each local cluster with `TABKIT_CLUSTER_STRICT=1`, so an image that `infra/local/image-refs.txt` misses fails there. `(review)`
+- A nightly job runs `tabkit-ops image-audit` against each deployed environment, and fails on a running image that the list misses. `(review)`

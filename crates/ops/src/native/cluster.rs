@@ -429,6 +429,14 @@ impl Cluster {
             let path = format!("{runtime}/zot-config-{REGISTRY}.json");
             fs::write(&path, text)?;
             (path, "/etc/zot/config.json")
+        } else if strict() {
+            // Strict mode syncs only the repositories of the image list, so an unlisted image fails as on a closed site.
+            let refs = fs::read_to_string("infra/local/image-refs.txt").unwrap_or_default();
+            let text = strict_zot_config(&fs::read_to_string(&source)?, &refs)?;
+            let path = format!("{runtime}/zot-config-{REGISTRY}.json");
+            fs::write(&path, text)?;
+            detail("strict mode: zot syncs only the repositories of infra/local/image-refs.txt");
+            (path, "/etc/zot/config.json")
         } else {
             (source, "/etc/zot/config.yaml")
         };
@@ -1148,6 +1156,9 @@ impl Cluster {
         for stage in stages {
             self.run_stage(stage)?;
         }
+        if !strict() && Egress::load().mirror.is_none() {
+            warn_unlisted();
+        }
         self.epilogue();
         Ok(())
     }
@@ -1508,6 +1519,116 @@ struct ImageRef {
     tag: String,
 }
 
+/// Strict mode, set by `TABKIT_CLUSTER_STRICT`. CI uses it, so an image that the list misses fails there first.
+fn strict() -> bool {
+    variable("TABKIT_CLUSTER_STRICT").is_some_and(|v| v != "0")
+}
+
+/// The upstream host that a sync URL of zot serves. mirror.gcr.io is a cache of Docker Hub.
+fn sync_host(url: &str) -> String {
+    let host = url
+        .split("://")
+        .last()
+        .unwrap_or(url)
+        .split('/')
+        .next()
+        .unwrap_or_default();
+    match host {
+        "registry-1.docker.io" | "mirror.gcr.io" | "index.docker.io" => "docker.io".to_string(),
+        other => other.to_string(),
+    }
+}
+
+/// The local zot config in strict mode. Each upstream syncs only the repositories that the image list names on its host.
+/// An upstream with no listed repository goes.
+fn strict_zot_config(config: &str, refs: &str) -> Result<String> {
+    let docs = tabkit_core::yaml::load(config)?;
+    let mut value = docs
+        .first()
+        .map(yaml_json)
+        .context("the zot config is empty")?;
+    let images: Vec<ImageRef> = refs
+        .lines()
+        .filter(|line| !line.starts_with('#'))
+        .filter_map(|line| line.split_whitespace().last())
+        .map(ImageRef::parse)
+        .collect();
+    let registries = value["extensions"]["sync"]["registries"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|mut registry| {
+            let host = sync_host(registry["urls"][0].as_str().unwrap_or_default());
+            let paths: std::collections::BTreeSet<&str> = images
+                .iter()
+                .filter(|image| image.host == host)
+                .map(|image| image.path.as_str())
+                .collect();
+            if paths.is_empty() {
+                return None;
+            }
+            registry["content"] = paths
+                .into_iter()
+                .map(|path| serde_json::json!({ "prefix": path }))
+                .collect();
+            Some(registry)
+        })
+        .collect::<Vec<_>>();
+    value["extensions"]["sync"]["registries"] = registries.into();
+    Ok(serde_json::to_string_pretty(&value)?)
+}
+
+/// Each repository of the local zot that the image list misses. A first-party name has no namespace, so it never counts.
+fn unlisted_repositories(catalog: &serde_json::Value, refs: &str) -> Vec<String> {
+    let listed: std::collections::BTreeSet<String> = refs
+        .lines()
+        .filter(|line| !line.starts_with('#'))
+        .filter_map(|line| line.split_whitespace().last())
+        .map(|reference| ImageRef::parse(reference).path)
+        .collect();
+    catalog["repositories"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|repository| repository.as_str())
+        .filter(|repository| repository.contains('/') && !listed.contains(*repository))
+        .map(str::to_string)
+        .collect()
+}
+
+/// A warning, not a failure: the local cluster stays open for experiments, and strict CI catches the gap later.
+fn warn_unlisted() {
+    let refs = fs::read_to_string("infra/local/image-refs.txt").unwrap_or_default();
+    let Some(body) = exec::lossy(
+        "curl",
+        &[
+            "-sf",
+            "--noproxy",
+            "*",
+            "--max-time",
+            "10",
+            "http://127.0.0.1:5000/v2/_catalog?n=10000",
+        ],
+    ) else {
+        return;
+    };
+    let Ok(catalog) = serde_json::from_str::<serde_json::Value>(&body) else {
+        return;
+    };
+    let missing = unlisted_repositories(&catalog, &refs);
+    if missing.is_empty() {
+        return;
+    }
+    warn(&format!(
+        "zot fetched {} image repository(s) that infra/local/image-refs.txt misses. Strict CI and a closed site fail on them",
+        missing.len()
+    ));
+    for repository in missing {
+        detail(&format!("· {repository}"));
+    }
+}
+
 /// The node image that kind.yaml pins, if it pins one.
 fn kind_node_image(config: &str) -> Option<String> {
     config.lines().find_map(|line| {
@@ -1843,5 +1964,31 @@ mod tests {
             Some("kindest/node:v1.37.0@sha256:ab")
         );
         assert_eq!(kind_node_image("kind: Cluster\n"), None);
+    }
+
+    #[test]
+    fn strict_mode_syncs_only_the_listed_repositories() {
+        let config = "extensions:\n  sync:\n    registries:\n      - urls: [\"https://registry-1.docker.io\", \"https://mirror.gcr.io\"]\n        content:\n          - prefix: \"*/*/**\"\n      - urls: [\"https://quay.io\"]\n        content:\n          - prefix: \"*/*/**\"\n      - urls: [\"https://ghcr.io\"]\n        content:\n          - prefix: \"*/*/**\"\n";
+        let refs = "# header\nbase traefik:v3\nfull foxcpp/maddy:0.9\nfull quay.io/cilium/cilium:v1@sha256:aa\n";
+        let out: serde_json::Value =
+            serde_json::from_str(&strict_zot_config(config, refs).unwrap()).unwrap();
+        let registries = out["extensions"]["sync"]["registries"].as_array().unwrap();
+        assert_eq!(registries.len(), 2);
+        assert_eq!(
+            registries[0]["content"],
+            serde_json::json!([{ "prefix": "foxcpp/maddy" }, { "prefix": "library/traefik" }])
+        );
+        assert_eq!(
+            registries[1]["content"],
+            serde_json::json!([{ "prefix": "cilium/cilium" }])
+        );
+    }
+
+    #[test]
+    fn warns_on_a_repository_that_the_list_misses() {
+        let catalog =
+            serde_json::json!({ "repositories": ["library/traefik", "frontend", "bitnami/redis"] });
+        let refs = "base traefik:v3\n";
+        assert_eq!(unlisted_repositories(&catalog, refs), vec!["bitnami/redis"]);
     }
 }
