@@ -556,8 +556,47 @@ pub fn ops_grant(args: &[String]) -> Result<()> {
 
 const LH_NET: &str = "lighthouse";
 const LH_IMAGE: &str = "lighthouse/frontend:local";
-const TRAEFIK: &str = "docker.io/traefik:v3.7.10";
-const PRISM: &str = "docker.io/stoplight/prism:5.15.10";
+/// The pin of an image in infra/local/image-refs.txt, by its repository, such as `traefik` or `stoplight/prism`.
+/// So the stack runs the image that the cluster runs and the site mirror holds. A pin with a digest drops its tag,
+/// because a mirror holds that image by digest alone. With a registry mirror, the image comes from the mirror.
+fn pinned_image(refs: &str, repository: &str, mirror: Option<&str>) -> Option<String> {
+    let reference = refs
+        .lines()
+        .filter(|line| !line.starts_with('#'))
+        .filter_map(|line| line.split_whitespace().last())
+        .find(|reference| {
+            let name = super::egress::full_name(reference);
+            let name = name.split(['@']).next().unwrap_or_default();
+            let path = name
+                .rsplit_once(':')
+                .filter(|(_, tag)| !tag.contains('/'))
+                .map_or(name, |(path, _)| path);
+            path == format!("docker.io/{repository}")
+                || path == format!("docker.io/library/{repository}")
+        })?;
+    let mut image = super::egress::full_name(reference);
+    if let Some((name, digest)) = image.clone().split_once('@') {
+        let name = name
+            .rsplit_once(':')
+            .filter(|(_, tag)| !tag.contains('/'))
+            .map_or(name, |(path, _)| path);
+        image = format!("{name}@{digest}");
+    }
+    Some(mirror.map_or(image.clone(), |mirror| format!("{mirror}/{image}")))
+}
+
+fn lighthouse_images() -> Result<(String, String)> {
+    const REFS: &str = "infra/local/image-refs.txt";
+    let refs = fs::read_to_string(REFS)
+        .with_context(|| format!("{REFS} is missing. Run `just gen-image-allowlist`"))?;
+    let mirror = super::egress::Egress::load().mirror;
+    let find = |repository: &str| {
+        pinned_image(&refs, repository, mirror.as_deref()).with_context(|| {
+            format!("{REFS} pins no {repository} image. Run `just gen-image-allowlist`")
+        })
+    };
+    Ok((find("traefik")?, find("stoplight/prism")?))
+}
 
 fn lighthouse_down() {
     let _ = exec::succeeds(
@@ -580,6 +619,7 @@ fn lighthouse_up(port: &str) -> Result<()> {
         bail!("missing {SPEC}. Run `just gen` first");
     }
     lighthouse_down();
+    let (traefik, prism) = lighthouse_images()?;
     step("building the frontend's production image");
     let user = exec::output("id", &["-un"])?;
     let builder = Builder::ensure(&format!("ci-keep-{}", user.trim()), false)?;
@@ -625,7 +665,7 @@ fn lighthouse_up(port: &str) -> Result<()> {
                 LH_NET,
                 "--network-alias",
                 service,
-                PRISM,
+                &prism,
                 "mock",
                 "-h",
                 "0.0.0.0",
@@ -681,7 +721,7 @@ fn lighthouse_up(port: &str) -> Result<()> {
             "edge",
             "-p",
             &mapping,
-            TRAEFIK,
+            &traefik,
             "--entrypoints.web.address=:8080",
             "--entrypoints.websecure.address=:8443",
             "--entrypoints.websecure.http.tls=true",
@@ -760,5 +800,19 @@ mod tests {
         assert!(membership_settled("tuple already existed"));
         assert!(membership_settled("tuple did not exist"));
         assert!(!membership_settled("connection refused"));
+    }
+
+    #[test]
+    fn the_stack_reads_its_pins_and_the_mirror() {
+        let refs = "# generated\nbase docker.io/traefik:v3.7.19\nbase stoplight/prism:5.15.10@sha256:ab\nbase oryd/kratos:v26\n";
+        assert_eq!(
+            super::pinned_image(refs, "traefik", None).as_deref(),
+            Some("docker.io/traefik:v3.7.19")
+        );
+        assert_eq!(
+            super::pinned_image(refs, "stoplight/prism", Some("10.0.10.1:5000")).as_deref(),
+            Some("10.0.10.1:5000/docker.io/stoplight/prism@sha256:ab")
+        );
+        assert_eq!(super::pinned_image(refs, "nginx", None), None);
     }
 }
