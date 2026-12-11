@@ -337,7 +337,7 @@ fn compare(path: &str, want: &str) -> Result<()> {
 }
 
 /// The prefix of `policies.imagePrefix` in a values file, without its trailing glob. An empty prefix is none.
-fn image_prefix(values: &str) -> Option<String> {
+pub(super) fn image_prefix(values: &str) -> Option<String> {
     let docs = yaml::load(values).ok()?;
     let policies = field(docs.first()?, "policies")?;
     let prefix = field(policies, "imagePrefix").and_then(yaml::text)?;

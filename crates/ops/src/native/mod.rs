@@ -8,6 +8,7 @@
 )]
 
 pub mod allowlist;
+pub mod audit;
 mod buildx;
 pub mod bundle;
 pub mod ci;
@@ -78,6 +79,7 @@ pub const COMMANDS: &[&str] = &[
     "gen-openapi",
     "gen-openapi-public",
     "gen-sqlc",
+    "image-audit",
     "image-digest",
     "lighthouse-stack",
     "lint-api-breaking",
@@ -194,6 +196,7 @@ pub fn run(name: &str, args: &[String]) -> Result<()> {
         "ci-prune-registry" => prune::run(),
         "ci-sign" => sign::run(args),
         "gen-image-allowlist" => allowlist::run(args),
+        "image-audit" => audit::run(args),
         "promote-dev-staging" => promote::dev_staging(&promote::Docker),
         "promote-prod" => promote::prod(&promote::Docker),
         _ => bail!("no native command `{name}`"),
