@@ -117,6 +117,19 @@ impl Core {
             .is_ok_and(|s| s.success())
     }
 
+    /// Like `status`, with the output dropped: a wait that times out prints the whole state of its apps.
+    fn quiet(&self, args: &[&str]) -> bool {
+        let mut all = vec!["--core"];
+        all.extend(args);
+        Command::new("argocd")
+            .args(all)
+            .env("KUBECONFIG", &self.kubeconfig)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success())
+    }
+
     fn output(&self, args: &[&str]) -> Result<String> {
         let mut all = vec!["--core"];
         all.extend(args);
@@ -194,15 +207,28 @@ fn dump_unhealthy(cluster: &Cluster, core: &Core) {
     }
 }
 
+/// How long one `argocd app wait` runs before the nodes are checked for pressure.
+const WAIT_CHUNK: u32 = 120;
+
 fn wait_apps(cluster: &Cluster, core: &Core, timeout: u32, apps: &[String]) -> Result<()> {
     let text = timeout.to_string();
-    let wait = |budget: &str| {
-        let mut args = vec!["app", "wait"];
-        args.extend(apps.iter().map(String::as_str));
-        args.extend(["--sync", "--health", "--operation", "--timeout", budget]);
-        core.status(&args)
+    // Short waits, with a pressure check between them, so evicted pods fail the job now and not at the timeout.
+    let wait = |budget: u32| -> Result<bool> {
+        let mut left = budget;
+        while left > 0 {
+            let chunk = left.min(WAIT_CHUNK).to_string();
+            let mut args = vec!["app", "wait"];
+            args.extend(apps.iter().map(String::as_str));
+            args.extend(["--sync", "--health", "--operation", "--timeout", &chunk]);
+            if core.quiet(&args) {
+                return Ok(true);
+            }
+            cluster.fail_on_pressure()?;
+            left = left.saturating_sub(WAIT_CHUNK);
+        }
+        Ok(false)
     };
-    if wait(&text) {
+    if wait(timeout)? {
         return Ok(());
     }
     warn(&format!(
@@ -218,7 +244,7 @@ fn wait_apps(cluster: &Cluster, core: &Core, timeout: u32, apps: &[String]) -> R
         })?;
         let _ = core.status(&["app", "sync", app, "--timeout", &text]);
     }
-    if wait(&(timeout / 2).to_string()) {
+    if wait(timeout / 2)? {
         return Ok(());
     }
     dump_unhealthy(cluster, core);

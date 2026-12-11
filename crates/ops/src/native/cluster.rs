@@ -292,6 +292,20 @@ impl Cluster {
         }
     }
 
+    /// A node under disk or memory pressure evicts pods, so nothing converges until the pressure ends.
+    pub fn fail_on_pressure(&self) -> Result<()> {
+        let conditions = r#"jsonpath={range .items[*]}{.metadata.name}{range .status.conditions[?(@.status=="True")]} {.type}{end}{"\n"}{end}"#;
+        let Ok(text) = self.kout(&["get", "nodes", "-o", conditions]) else {
+            return Ok(());
+        };
+        if let Some(reason) = pressured(&text) {
+            bail!(
+                "{reason}, so kubelet evicts pods and the cluster cannot converge. Free the host first: `docker system df` shows what Docker holds, and `nix-store --gc` frees the Nix store"
+            );
+        }
+        Ok(())
+    }
+
     pub fn wait_for(&self, what: &str, budget: u64, mut probe: impl FnMut() -> bool) -> Result<()> {
         let mut waited = 0;
         while !probe() {
@@ -1145,16 +1159,15 @@ impl Cluster {
             self.tier,
             self.name()
         ));
-        for stage in PRELUDE {
-            self.run_stage(stage)?;
-        }
+        preflight_disk()?;
         let stages: &[&str] = if self.tier == "full" {
             &STAGES_FULL
         } else {
             &STAGES_BASE
         };
-        for stage in stages {
+        for stage in PRELUDE.iter().chain(stages) {
             self.run_stage(stage)?;
+            self.fail_on_pressure()?;
         }
         if !strict() && Egress::load().mirror.is_none() {
             warn_unlisted();
@@ -1891,8 +1904,58 @@ pub fn run(args: &[String]) -> Result<()> {
     }
 }
 
+/// The free space that a cluster needs on the disk of Docker. Below it, kubelet evicts pods partway through `up`.
+const MIN_FREE_GB: u64 = 15;
+
+/// Fails in seconds on a host that is too full, before an `up` hangs on evicted pods.
+fn preflight_disk() -> Result<()> {
+    let Ok(root) = exec::output("docker", &["info", "-f", "{{.DockerRootDir}}"]) else {
+        return Ok(());
+    };
+    // Docker in a VM, as on macOS, keeps its root out of reach of the host, so df fails and the check is skipped.
+    let Ok(df) = exec::output("df", &["--output=avail", "-B1G", root.trim()]) else {
+        return Ok(());
+    };
+    match df.lines().last().and_then(|l| l.trim().parse::<u64>().ok()) {
+        Some(free) if free < MIN_FREE_GB => bail!(
+            "only {free}GB is free on {}, and a cluster needs {MIN_FREE_GB}GB. Free the host first: `docker system df` shows what Docker holds, and `nix-store --gc` frees the Nix store",
+            root.trim()
+        ),
+        _ => Ok(()),
+    }
+}
+
+/// The first node that reports disk or memory pressure, from `<node> <true condition>...` lines.
+fn pressured(text: &str) -> Option<String> {
+    text.lines().find_map(|line| {
+        let mut words = line.split_whitespace();
+        let node = words.next()?;
+        words
+            .find(|w| *w == "DiskPressure" || *w == "MemoryPressure")
+            .map(|w| format!("node {node} reports {w}"))
+    })
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_node_under_pressure_is_named() {
+        let text = "platform-full-control-plane DiskPressure Ready\n";
+        assert_eq!(
+            super::pressured(text).as_deref(),
+            Some("node platform-full-control-plane reports DiskPressure")
+        );
+    }
+
+    #[test]
+    fn a_ready_node_is_not_under_pressure() {
+        assert_eq!(
+            super::pressured("platform-full-control-plane Ready\n"),
+            None
+        );
+        assert_eq!(super::pressured(""), None);
+    }
+
     use super::*;
 
     #[test]
