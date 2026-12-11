@@ -58,6 +58,8 @@ The file is absent on a machine with direct internet. The dev shell loads it. Th
 
 **An image build fetches nothing itself.** A Dockerfile mounts a Nix output with `--mount=type=bind,from=nix-<attribute>`, and tabkit-ops passes its store path as a build context. With a registry mirror, tabkit-ops replaces each base image with its copy on the mirror. So a Dockerfile names its images and packages, and it never names a mirror.
 
+**A local cluster starts from the mirror too.** With a registry mirror, `tabkit-ops cluster up` runs zot from its copy on the mirror. zot syncs each upstream host of `infra/local/image-refs.txt` from the path of that host on the mirror. kind starts from the node image that `infra/local/kind.yaml` pins, through the mirror. So a runner inside the gap starts a cluster with no upstream.
+
 **A bundle carries the mirrors across an air gap.** `tabkit-ops bundle export` writes the Nix closure as a signed file cache, each image as an OCI layout, a git bundle, and a manifest of the pins. `tabkit-ops bundle import` loads each part into the Nix store, the registry, and the forge.
 
 **Some services need the internet for their purpose.** They run only on the side with access, or a site replaces them.

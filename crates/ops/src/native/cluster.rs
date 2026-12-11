@@ -420,9 +420,20 @@ impl Cluster {
         let cache = variable("XDG_CACHE_HOME")
             .unwrap_or_else(|| format!("{}/.cache", std::env::var("HOME").unwrap_or_default()));
         let data = variable("ZOT_DATA").unwrap_or_else(|| format!("{cache}/zot/{REGISTRY}"));
-        let config = format!("{}/infra/local/zot-config.yaml", root.display());
+        let source = format!("{}/infra/local/zot-config.yaml", root.display());
+        let mirror = Egress::load().mirror;
+        // On a site with a mirror, every upstream comes from it, and zot reads a JSON copy of the config that says so.
+        let (config, inside) = if let Some(mirror) = &mirror {
+            let refs = fs::read_to_string("infra/local/image-refs.txt").unwrap_or_default();
+            let text = mirrored_zot_config(&fs::read_to_string(&source)?, &refs, mirror)?;
+            let path = format!("{runtime}/zot-config-{REGISTRY}.json");
+            fs::write(&path, text)?;
+            (path, "/etc/zot/config.json")
+        } else {
+            (source, "/etc/zot/config.yaml")
+        };
         let mut want = vec![
-            format!("{config}:/etc/zot/config.yaml"),
+            format!("{config}:{inside}"),
             format!("{creds}:/etc/zot/sync-creds.json"),
             format!("{data}:/var/lib/zot"),
         ];
@@ -467,11 +478,14 @@ impl Cluster {
             );
             let label = format!("platform.ci-job={}", Self::ci_job());
             let (config_mount, creds_mount, data_mount) = (
-                format!("{config}:/etc/zot/config.yaml:ro"),
+                format!("{config}:{inside}:ro"),
                 format!("{creds}:/etc/zot/sync-creds.json:ro"),
                 format!("{data}:/var/lib/zot"),
             );
             let image = crate::zot_image().context("the shell library names no registry image")?;
+            let image = mirror
+                .as_ref()
+                .map_or(image.clone(), |m| format!("{m}/{image}"));
             let mut args = vec!["run", "-d", "--restart=always", "--name", REGISTRY];
             if variable("CI").is_some() {
                 args.extend(["--label", &label]);
@@ -489,7 +503,7 @@ impl Cluster {
                 &data_mount,
                 &image,
                 "serve",
-                "/etc/zot/config.yaml",
+                inside,
             ]);
             exec::output("docker", &args)?;
         }
@@ -612,18 +626,28 @@ impl Cluster {
             step(&format!(
                 "creating kind cluster '{name}' from {KIND_CONFIG}"
             ));
-            exec::status(
-                "kind",
-                &[
-                    "create",
-                    "cluster",
-                    "--name",
-                    &name,
-                    "--config",
-                    KIND_CONFIG,
-                ],
-                &[],
-            )?;
+            let mut args = vec![
+                "create",
+                "cluster",
+                "--name",
+                &name,
+                "--config",
+                KIND_CONFIG,
+            ];
+            // The node image of kind.yaml, through the mirror. A closed site has no Docker Hub to pull it from.
+            let node = match (
+                Egress::load().mirror,
+                kind_node_image(&fs::read_to_string(KIND_CONFIG)?),
+            ) {
+                (Some(mirror), Some(image)) => {
+                    Some(format!("{mirror}/{}", super::egress::full_name(&image)))
+                }
+                _ => None,
+            };
+            if let Some(node) = &node {
+                args.extend(["--image", node]);
+            }
+            exec::status("kind", &args, &[])?;
             if let (Some(_), Some(dir)) = (variable("CI"), variable("RUNNER_TEMP")) {
                 fs::write(Path::new(&dir).join("kind-cluster"), format!("{name}\n"))?;
             }
@@ -1484,6 +1508,67 @@ struct ImageRef {
     tag: String,
 }
 
+/// The node image that kind.yaml pins, if it pins one.
+fn kind_node_image(config: &str) -> Option<String> {
+    config.lines().find_map(|line| {
+        line.trim()
+            .strip_prefix("image:")
+            .map(|image| image.trim().trim_matches('"').to_string())
+            .filter(|image| !image.is_empty())
+    })
+}
+
+/// The JSON of a YAML node. zot reads either format, and JSON is the one that serde writes.
+fn yaml_json(node: &saphyr::MarkedYaml<'_>) -> serde_json::Value {
+    use saphyr::{Scalar, YamlData};
+    use serde_json::Value;
+    match &node.data {
+        YamlData::Value(Scalar::String(s)) => Value::from(s.to_string()),
+        YamlData::Value(Scalar::Integer(n)) => Value::from(*n),
+        YamlData::Value(Scalar::FloatingPoint(n)) => Value::from(n.into_inner()),
+        YamlData::Value(Scalar::Boolean(b)) => Value::from(*b),
+        YamlData::Sequence(items) => items.iter().map(yaml_json).collect(),
+        YamlData::Mapping(map) => map
+            .iter()
+            .filter_map(|(k, v)| tabkit_core::yaml::text(k).map(|k| (k, yaml_json(v))))
+            .collect::<serde_json::Map<_, _>>()
+            .into(),
+        _ => Value::Null,
+    }
+}
+
+/// The local zot config of a site with a mirror. Each upstream host of the image list syncs from the mirror, which
+/// holds it under a path of its host name. zot tries the hosts in turn, as it tries the upstreams.
+fn mirrored_zot_config(config: &str, refs: &str, mirror: &str) -> Result<String> {
+    let docs = tabkit_core::yaml::load(config)?;
+    let mut value = docs
+        .first()
+        .map(yaml_json)
+        .context("the zot config is empty")?;
+    let hosts: std::collections::BTreeSet<String> = refs
+        .lines()
+        .filter(|line| !line.starts_with('#'))
+        .filter_map(|line| line.split_whitespace().last())
+        .map(|reference| ImageRef::parse(reference).host)
+        .collect();
+    let registries: Vec<serde_json::Value> = hosts
+        .iter()
+        .map(|host| {
+            serde_json::json!({
+                "urls": [format!("http://{mirror}")],
+                "onDemand": true,
+                "tlsVerify": false,
+                "content": [{ "prefix": format!("{host}/**"), "destination": "/", "stripPrefix": true }],
+            })
+        })
+        .collect();
+    if registries.is_empty() {
+        bail!("infra/local/image-refs.txt names no image, so the mirror has no host to sync");
+    }
+    value["extensions"]["sync"]["registries"] = registries.into();
+    Ok(serde_json::to_string_pretty(&value)?)
+}
+
 impl ImageRef {
     fn parse(image: &str) -> Self {
         let (mut host, mut path) = ("docker.io".to_string(), image.to_string());
@@ -1730,5 +1815,33 @@ mod tests {
     fn the_stages_name_the_base_charts() {
         assert!(PRELUDE.contains(&"edge") && STAGES_BASE.contains(&"ory"));
         assert_eq!(BASE_CHARTS.len(), 6);
+    }
+
+    #[test]
+    fn a_mirror_site_syncs_each_host_from_the_mirror() {
+        let config = "storage:\n  dedupe: false\nhttp:\n  port: \"5000\"\nextensions:\n  sync:\n    enable: true\n    registries:\n      - urls: [\"https://quay.io\"]\n";
+        let refs =
+            "# a comment\nbase alpine/k8s:1.37.2\nfull quay.io/cilium/cilium:v1.19.0@sha256:aa\n";
+        let out: serde_json::Value =
+            serde_json::from_str(&mirrored_zot_config(config, refs, "10.0.10.1:5000").unwrap())
+                .unwrap();
+        assert_eq!(out["storage"]["dedupe"], false);
+        assert_eq!(out["http"]["port"], "5000");
+        let registries = out["extensions"]["sync"]["registries"].as_array().unwrap();
+        assert_eq!(registries.len(), 2);
+        assert_eq!(registries[0]["urls"][0], "http://10.0.10.1:5000");
+        assert_eq!(registries[0]["content"][0]["prefix"], "docker.io/**");
+        assert_eq!(registries[1]["content"][0]["prefix"], "quay.io/**");
+        assert_eq!(registries[1]["content"][0]["stripPrefix"], true);
+    }
+
+    #[test]
+    fn reads_the_node_image_of_kind_yaml() {
+        let config = "kind: Cluster\nnodes:\n  - role: control-plane\n    image: kindest/node:v1.37.0@sha256:ab\n";
+        assert_eq!(
+            kind_node_image(config).as_deref(),
+            Some("kindest/node:v1.37.0@sha256:ab")
+        );
+        assert_eq!(kind_node_image("kind: Cluster\n"), None);
     }
 }
