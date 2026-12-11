@@ -153,7 +153,7 @@ pub fn inventory() -> Result<()> {
         } else {
             warn("attestation did not verify");
             let errors = String::from_utf8_lossy(&out.stderr);
-            let reason = errors.lines().take(3).collect::<Vec<_>>().join(" ");
+            let reason = failure_reason(&errors);
             detail(&reason);
             json!({ "event": "inventory", "ref": reference, "sbom_verified": false, "reason": reason, "at": at })
         };
@@ -170,6 +170,18 @@ pub fn inventory() -> Result<()> {
         "inventory: all {total} pinned images carry a verifiable SBOM"
     ));
     Ok(())
+}
+
+/// What cosign says went wrong. Its warnings come first, and the error, with the reason on the lines after it, follows.
+fn failure_reason(errors: &str) -> String {
+    errors
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with("WARNING"))
+        .filter(|line| !line.contains("error during command execution"))
+        .take(4)
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 #[cfg(test)]
@@ -189,5 +201,14 @@ mod tests {
         let output = format!("{{\"payload\":\"{payload}\"}}\n{{\"payload\":\"x\"}}\n");
         assert_eq!(attestation(&output).unwrap(), (2, "abc".to_string()));
         assert_eq!(attestation("not json"), None);
+    }
+
+    #[test]
+    fn a_failure_names_the_error_and_not_the_warnings() {
+        let errors = "WARNING: Skipping tlog verification is an insecure practice.\nWARNING: Could not fetch trusted_root.json from the TUF repository.\nError: no matching attestations:\ninvalid signature when validating ASN.1 encoded signature\nmain.go:74: error during command execution: no matching attestations:\n";
+        assert_eq!(
+            failure_reason(errors),
+            "Error: no matching attestations: invalid signature when validating ASN.1 encoded signature"
+        );
     }
 }
