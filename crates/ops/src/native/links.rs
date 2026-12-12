@@ -11,12 +11,13 @@ use super::{exec, ok, step, warn};
 
 const USAGE: &str = "usage: tabkit-ops commit-links [--since <N>d]";
 
-/// Titles that need no issue: releases, pin updates, and submodule pointers.
-const EXEMPT: [&str; 4] = [
+/// Titles that need no issue: releases, pin updates, submodule pointers, and the promotions that CI commits.
+const EXEMPT: [&str; 5] = [
     "chore: release",
     "chore: update",
     "chore: point to",
     "chore(deps)",
+    "chore(deploy): promote",
 ];
 
 /// The forge that holds the issues, from the `origin` remote.
@@ -247,7 +248,11 @@ fn github(remote: &Remote, commits: &[Commit]) -> Result<Forge> {
         }
     }
     for commit in commits {
-        for pull in gh_items(&format!("{base}/commits/{}/pulls", commit.sha))? {
+        // A commit that is not pushed yet has no pull request, and GitHub answers 422 for it.
+        let Ok(pulls) = gh_items(&format!("{base}/commits/{}/pulls", commit.sha)) else {
+            continue;
+        };
+        for pull in pulls {
             if let Some(number) = pull["number"].as_u64() {
                 forge.pull_of.insert(commit.sha.clone(), number);
                 forge.pull_bodies.insert(number, text(&pull, "body"));
@@ -381,6 +386,7 @@ mod tests {
     fn releases_and_pointers_are_exempt() {
         assert!(exempt("chore: release v0.38.2"));
         assert!(exempt("chore(deps): update rust"));
+        assert!(exempt("chore(deploy): promote 00f87be8be66 [skip ci]"));
         assert!(!exempt("fix(runner): free nix store space"));
     }
 }
