@@ -274,6 +274,8 @@ On another machine, run `tabkit-ops egress setup <level> [proxy-url]`. It stages
 
 `tabkit-ops image-audit <env> [--list <file>]` fails when a pod of the environment runs an image that `infra/local/image-refs.txt` misses. `--list` adds more references, such as the node images of a site bundle. `TABKIT_CLUSTER_STRICT=1` makes `tabkit-ops cluster up` sync only the repositories of that list.
 
+`tabkit-ops commit-links [--since <N>d]` lists the commits of the last 30 days, or N days, that no issue covers. An issue covers a commit when its text names the SHA, or when the title of the commit has `#N`. A pull request also covers its commits when it names an issue, or when an issue names it. Releases, pin updates, submodule pointers, `chore(deps)`, and CI promotions are exempt. The command reads the forge of the `origin` remote: GitHub through `gh`, and Forgejo with `FORGE_TOKEN` from the environment or `.env`. It only prints, and it always exits 0.
+
 ## Checks and generators
 
 The `tabkit` binary is in the dev shell of every repo that imports the module.

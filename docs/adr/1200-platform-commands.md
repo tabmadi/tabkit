@@ -25,6 +25,8 @@ A platform template holds scripts that create clusters, promote images, sign rel
 
 **A cluster command fails fast.** Under disk or memory pressure, kubelet evicts pods, and a wait then runs to its timeout. So `tabkit-ops cluster up` checks the free disk of Docker before it starts. It checks each node for pressure after each stage, and every two minutes while it waits for Argo CD. It stops with the reason when it finds either.
 
+**A report for a person never fails.** `tabkit-ops commit-links` lists the commits that no issue covers. A person runs it by hand and links each commit. No hook or CI job runs it, and it never changes the forge.
+
 **The rules stay read-only.** `crates/rules` does not depend on `crates/ops`, per [ADR-2200](2200-architecture.md).
 
 ## Consequences
@@ -38,5 +40,6 @@ The commands and the charts of a project must agree on the layout of the reposit
 - A project calls a shared command through `tabkit-ops`, and it holds no copy of the script.
 - A script that names a service of one project stays in that project.
 - `crates/rules` has no dependency on `crates/ops`.
+- `tabkit-ops commit-links` only prints, and it exits 0 even when it cannot read the forge.
 - `tabkit-ops cluster up` stops with the reason when the disk of Docker is short or a node reports pressure. `(review)`
 - The default package of the flake does not contain `tabkit-ops`.

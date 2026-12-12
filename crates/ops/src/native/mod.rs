@@ -23,6 +23,7 @@ pub mod files;
 pub mod forge;
 pub mod forgeops;
 pub mod generate;
+pub mod links;
 pub mod lint;
 pub mod loki;
 pub mod project;
@@ -62,6 +63,7 @@ pub const COMMANDS: &[&str] = &[
     "ci-renovate",
     "ci-sign",
     "cluster",
+    "commit-links",
     "db-migrate",
     "dev-forward",
     "dev-frontend",
@@ -127,6 +129,7 @@ pub fn run(name: &str, args: &[String]) -> Result<()> {
         "bundle" => bundle::run(args),
         "ci-preview" => deploy::ci_preview(args),
         "cluster" => cluster::run(args),
+        "commit-links" => links::run(args),
         "dev-forward" => devloop::dev_forward(),
         "dev-frontend" => devloop::dev_frontend(),
         "egress" => egress::run(args),
