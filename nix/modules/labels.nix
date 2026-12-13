@@ -1,6 +1,8 @@
-# `tabkit-labels` makes the labels of the forge repo match .github/labels.yml and .github/labels.extra.yml.
+# `tabkit-labels` makes the labels of the forge match .github/labels.yml and .github/labels.extra.yml.
 # A label in a file is created, or given the color and description of the file.
 # With --prune, a label in neither file is deleted, so the committed set is the whole set.
+# With --forge forgejo, it writes the labels of the organization that owns FORGE_REPO through FORGE_URL and FORGE_TOKEN.
+# A Forgejo label with a scope, such as `status/doing`, is exclusive, so an issue holds one label of each scope.
 { pkgs }:
 pkgs.writeShellApplication {
   name = "tabkit-labels";
@@ -8,29 +10,74 @@ pkgs.writeShellApplication {
     pkgs.gh
     pkgs.yq-go
     pkgs.jq
+    pkgs.curl
   ];
   text = ''
     prune=false
     dry=false
-    for arg in "$@"; do
-      case $arg in
+    forge=github
+    usage() {
+      echo "Use: tabkit-labels [--prune] [--dry-run] [--forge github|forgejo]" >&2
+      exit 2
+    }
+    while [ $# -gt 0 ]; do
+      case $1 in
       --prune) prune=true ;;
       --dry-run) dry=true ;;
-      *)
-        echo "Use: tabkit-labels [--prune] [--dry-run]" >&2
-        exit 2
+      --forge)
+        [ $# -ge 2 ] || usage
+        forge=$2
+        shift
         ;;
+      *) usage ;;
       esac
+      shift
     done
+    case $forge in
+    github | forgejo) ;;
+    *) usage ;;
+    esac
     files=(.github/labels.yml)
     [ -f .github/labels.extra.yml ] && files+=(.github/labels.extra.yml)
     # shellcheck disable=SC2016 # $item is a variable of yq, not of the shell.
     want=$(yq ea -o=json '. as $item ireduce ([]; . + $item)' "''${files[@]}")
-    have=$(gh label list --limit 1000 --json name --jq '[.[].name]')
     run() {
       echo "$*"
       if [ "$dry" = false ]; then "$@" >/dev/null; fi
     }
+
+    if [ "$forge" = forgejo ]; then
+      for name in FORGE_URL FORGE_REPO FORGE_TOKEN; do
+        if [ -z "''${!name:-}" ]; then
+          echo "tabkit-labels: $name is unset. The forgejo mode needs FORGE_URL, FORGE_REPO, and FORGE_TOKEN" >&2
+          exit 1
+        fi
+      done
+      api="''${FORGE_URL%/}/api/v1/orgs/''${FORGE_REPO%%/*}/labels"
+      # The token goes to curl on standard input, so it never shows in the process list.
+      forgejo() {
+        printf 'header = "Authorization: token %s"\nheader = "Content-Type: application/json"\n' "$FORGE_TOKEN" |
+          curl -fsS --config - "$@"
+      }
+      have=$(forgejo "$api?limit=1000")
+      while IFS= read -r label; do
+        name=$(jq -r .name <<<"$label")
+        body=$(jq -c '{name, color, description: (.description // ""), exclusive: (.name | contains("/"))}' <<<"$label")
+        id=$(jq -r --arg n "$name" 'map(select(.name == $n)) | first | .id // empty' <<<"$have")
+        if [ -n "$id" ]; then
+          run forgejo -X PATCH --data "$body" "$api/$id"
+        else
+          run forgejo -X POST --data "$body" "$api"
+        fi
+      done < <(jq -c '.[]' <<<"$want")
+      if [ "$prune" = true ]; then
+        jq -r --argjson want "$want" '.[] | select(.name as $n | ($want | map(.name) | index($n)) == null) | .id' <<<"$have" |
+          while IFS= read -r id; do run forgejo -X DELETE "$api/$id"; done
+      fi
+      exit 0
+    fi
+
+    have=$(gh label list --limit 1000 --json name --jq '[.[].name]')
     while IFS= read -r label; do
       name=$(jq -r .name <<<"$label")
       color=$(jq -r .color <<<"$label")
