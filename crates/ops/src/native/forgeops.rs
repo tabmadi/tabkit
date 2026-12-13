@@ -137,6 +137,7 @@ pub fn apply() -> Result<()> {
         return Ok(());
     };
     let client = Client::token(&url, &token)?;
+    apply_teams(&client, &repo)?;
     let branch = yq_text(".branch", CONFIG)?;
     let body = yq_json(r#".protection + {"rule_name": .branch}"#, CONFIG)?;
     step(&format!("applying branch protection to {repo}@{branch}"));
@@ -178,6 +179,11 @@ pub fn apply() -> Result<()> {
         );
     }
     ok(&format!("branch protection applied to {repo}@{branch}"));
+    Ok(())
+}
+
+/// Creates a missing team and updates each one. The branch protection names a team, and a new forge has none.
+fn apply_teams(client: &Client, repo: &str) -> Result<()> {
     if !Path::new(TEAMS).is_file() {
         return Ok(());
     }
@@ -190,14 +196,14 @@ pub fn apply() -> Result<()> {
     {
         let team: Value = serde_json::from_str(line).context("a bad team entry")?;
         let name = team["name"].as_str().unwrap_or_default();
-        let Some(id) = existing
+        let id = existing
             .as_array()
             .and_then(|list| list.iter().find(|t| t["name"] == name))
-            .and_then(|t| t["id"].as_u64())
-        else {
-            bail!("the forge has no team {name} in {org}");
+            .and_then(|t| t["id"].as_u64());
+        let code = match id {
+            Some(id) => client.code("PATCH", &format!("teams/{id}"), Some(line))?,
+            None => client.code("POST", &format!("orgs/{org}/teams"), Some(line))?,
         };
-        let code = client.code("PATCH", &format!("teams/{id}"), Some(line))?;
         if !code.starts_with('2') {
             bail!("forge refused the team {name}, HTTP {code}");
         }
