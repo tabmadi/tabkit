@@ -245,6 +245,14 @@ in
             Restart = "on-failure";
           };
         };
+        # seaweedfs is up before it listens, and a refused first write ends niks3. On a busy disk it listens only after
+        # minutes, so only the start timeout bounds the wait.
+        systemd.services.niks3 = {
+          preStart = lib.mkBefore ''
+            until ${lib.getExe pkgs.curl} -s -m 2 -o /dev/null http://127.0.0.1:8333/; do sleep 1; done
+          '';
+          serviceConfig.TimeoutStartSec = "10min";
+        };
         # The S3 endpoint for clients. The Host header passes unchanged, because each presigned URL signs it.
         services.nginx.virtualHosts.${cfg.s3.publicDomain} = {
           enableACME = cfg.acme;
