@@ -58,7 +58,7 @@ Sources:
 
 **The bucket stays private.** The read proxy of niks3 serves each read.
 
-**The push is `nix-cache-push`, in the dev shell of every repo.** After `just ci` on the default branch, it pushes only the paths that the job built. A path from a cache is never pushed again. Without `NIX_CACHE_URL` or an OIDC token it does nothing. When the cache does not answer, it warns and exits with success, so a cache outage never fails a gate.
+**The push is `nix-cache-push`, in the dev shell of every repo.** After `just ci` on the default branch, it pushes only the paths that the job built. A path from a cache is never pushed again. Without `NIX_CACHE_URL` or an OIDC token it does nothing. When the cache does not answer or refuses a path, it fails the job, so the commit that left the cache short shows it.
 
 **A repo turns the cache on with two repository variables.** `NIX_CACHE_URL` and `NIX_CACHE_PUBLIC_KEY` add the cache as a substituter in CI. Without them, both settings are empty. A repo without the variables never trusts a cache by default.
 
@@ -76,7 +76,7 @@ A workstation reads the cache only when its `nix.conf` lists the URL and the pub
 
 - A repo turns the cache on with the variables `NIX_CACHE_URL` and `NIX_CACHE_PUBLIC_KEY`, never with a value in a committed file.
 - Only the default branch of a listed GitHub account pushes, with the OIDC token of the job.
-- `nix-cache-push` never fails a gate.
+- `nix-cache-push` fails the job when the cache does not answer or refuses a path.
 - A runner that cannot reach GitHub takes a new locked input only from its cache. So `tabkit-template seed` pushes every locked input that the cache at `TABKIT_CACHE_URL` lacks, with the token in `TABKIT_CACHE_TOKEN_FILE`. `pin` seeds, and `seed --check` fails while an input is missing.
 - A key or a token of the cache is a path at run time, outside the Nix store, and the module asserts it.
 - The nixosTest `nix-cache` runs in CI. `(CI: ci)`
