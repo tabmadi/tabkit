@@ -2,7 +2,7 @@
 # A label in a file is created, or given the color and description of the file.
 # With --prune, a label in neither file is deleted, so the committed set is the whole set.
 # With --forge forgejo, it writes the labels of the organization that owns FORGE_REPO through FORGE_URL and FORGE_TOKEN.
-# A Forgejo label with a scope, such as `status/doing`, is exclusive, so an issue holds one label of each scope.
+# A label with `exclusive: true` is exclusive on Forgejo, so an issue holds one label of its scope. GitHub ignores the key.
 { pkgs }:
 pkgs.writeShellApplication {
   name = "tabkit-labels";
@@ -62,7 +62,7 @@ pkgs.writeShellApplication {
       have=$(forgejo "$api?limit=1000")
       while IFS= read -r label; do
         name=$(jq -r .name <<<"$label")
-        body=$(jq -c '{name, color, description: (.description // ""), exclusive: (.name | contains("/"))}' <<<"$label")
+        body=$(jq -c '{name, color, description: (.description // ""), exclusive: (.exclusive // false)}' <<<"$label")
         id=$(jq -r --arg n "$name" 'map(select(.name == $n)) | first | .id // empty' <<<"$have")
         if [ -n "$id" ]; then
           run forgejo -X PATCH --data "$body" "$api/$id"
