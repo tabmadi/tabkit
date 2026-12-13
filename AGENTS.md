@@ -11,7 +11,7 @@ This guide is for any coding agent that works in this repo. `AGENTS.md` is the o
 - [ADR-0000](docs/adr/0000-foundations.md): what this repo is and the ADR process.
 - [ADR-1600](docs/adr/1600-nixos-modules.md): the NixOS modules and their nixosTests.
 - [ADR-1700](docs/adr/1700-opt-in-flake-modules.md): the opt-in flake modules and their checks.
-- [ADR-1800](docs/adr/1800-self-hosted-machines.md): the server base, the microVM host, and the deploy.
+- [ADR-1800](docs/adr/1800-self-hosted-machines.md): the server base, the services on the host, and the deploy.
 - [ADR-2300](docs/adr/2300-binary-cache.md): the binary cache, its push from CI, and its variables.
 - [docs/adr/README.md](docs/adr/README.md): the ADR index. To check a convention, grep the `Rules` sections first.
 
@@ -35,6 +35,6 @@ Every text follows the Simple English profile in [ADR-0001](docs/adr/0001-docume
 - A new rule goes into `crates/rules/src/rules/`, with an ID in `RULES`, a case in a fixture in `crates/cli/tests/fixtures/`, and a line in the README table.
 - After a deliberate change to the rule output, run `just bless` and review the diff of the `.expected` files.
 - `crates/rules` never depends on `crates/ops`, so a check cannot reach a cluster, per [ADR-1200](docs/adr/1200-platform-commands.md).
-- Before you finish a change, run `just check`. `just ci` runs the full sandboxed gate that CI runs, and the nested microVM test that CI cannot run.
+- Before you finish a change, run `just check`. `just ci` runs the full sandboxed gate that CI runs.
 - Tag a release only after `just ci` passes on a Linux machine with KVM, per ADR-1800.
 - Commit messages are a Conventional Commits title only, with no body. Never push unless asked to.

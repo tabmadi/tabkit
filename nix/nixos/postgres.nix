@@ -127,7 +127,7 @@ in
         }
       );
       default = null;
-      description = "TLS for client connections. Null fits only a private link that no other machine shares, such as a host-only network of guests.";
+      description = "TLS for client connections. Null fits only a connection that stays on the machine, such as the loopback address.";
     };
     rolesFile = mkOption {
       type = types.nullOr types.str;

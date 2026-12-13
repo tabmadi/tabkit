@@ -29,11 +29,6 @@
     };
     # The check of ADR-1600 evaluates every NixOS module on the stable release that machines run.
     nixos-stable.url = "github:NixOS/nixpkgs/nixos-26.05";
-    # The microvm-host module of ADR-1800 runs each guest with microvm.nix.
-    microvm = {
-      url = "github:microvm-nix/microvm.nix";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
   };
 
   outputs =
@@ -48,7 +43,6 @@
         shell = ./nix/modules/shell.nix;
         deploy = flake-parts-lib.importApply ./nix/modules/deploy.nix inputs;
         fullTier = flake-parts-lib.importApply ./nix/modules/full-tier.nix inputs;
-        microvmHost = flake-parts-lib.importApply ./nix/nixos/microvm-host.nix inputs;
         nixCache = flake-parts-lib.importApply ./nix/nixos/nix-cache.nix inputs;
       in
       {
@@ -73,12 +67,10 @@
         flake.nixosModules = {
           mtls-gate = ./nix/nixos/mtls-gate.nix;
           server = ./nix/nixos/server.nix;
-          microvm-host = microvmHost;
           nix-cache = nixCache;
           openbao = ./nix/nixos/openbao.nix;
           cloudflare-origin = ./nix/nixos/cloudflare-origin.nix;
           monitoring = ./nix/nixos/monitoring.nix;
-          sops-guests = ./nix/nixos/sops-guests.nix;
           postgres = ./nix/nixos/postgres.nix;
           temporal = ./nix/nixos/temporal.nix;
           egress = ./nix/nixos/egress.nix;
@@ -247,10 +239,6 @@
                 inherit pkgs;
                 module = ./nix/nixos/cloudflare-origin.nix;
               };
-              sops-guests = import ./nix/tests/sops-guests.nix {
-                inherit pkgs;
-                module = ./nix/nixos/sops-guests.nix;
-              };
               monitoring = import ./nix/tests/monitoring.nix {
                 inherit pkgs;
                 module = ./nix/nixos/monitoring.nix;
@@ -263,7 +251,6 @@
                 stable = inputs.nixos-stable;
                 modules = [
                   ./nix/nixos/server.nix
-                  microvmHost
                   ./nix/nixos/postgres.nix
                   ./nix/nixos/openbao.nix
                   ./nix/nixos/temporal.nix
@@ -292,18 +279,10 @@
               };
             };
 
-            # The nested test of ADR-1800 boots guests inside a test VM. It is not a CI check: a GitHub runner is a
-            # VM itself, and a guest at that depth does not boot. `just ci` builds it on a Linux machine with KVM.
             packages = {
               default = tabkitPackage;
               tabkit-platform = tabkitPlatform;
               tabkit-labels = import ./nix/modules/labels.nix { inherit pkgs; };
-            }
-            // lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
-              nested-microvm-host = import ./nix/tests/microvm-host.nix {
-                inherit pkgs;
-                module = microvmHost;
-              };
             };
           };
       }

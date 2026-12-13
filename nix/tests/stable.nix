@@ -24,17 +24,6 @@ let
           adminKeys = [ "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample test" ];
           diskHealth.enable = true;
         };
-        tabkit.microvmHost = {
-          enable = true;
-          gateway = "10.20.0.1";
-          uplink = "eth0";
-          guests.app = {
-            address = "10.20.0.10";
-            mac = "02:00:00:00:00:10";
-            publish = [ 443 ];
-            publishSources = [ "203.0.113.0/24" ];
-          };
-        };
         tabkit.postgres = {
           enable = true;
           address = "10.20.0.20";

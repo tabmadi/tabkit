@@ -15,7 +15,7 @@ Each ADR has a one-sentence **Decides** line and ends with a flat **Rules** sect
 | [1500](1500-module.md) | tabkit is one flake-parts module that sets the base dev shell, the shared hooks, and the shared checks, and a repo extends it through options |
 | [1600](1600-nixos-modules.md) | tabkit ships opt-in NixOS modules for the machines that a repo runs, and a nixosTest in CI proves each refusal of each module |
 | [1700](1700-opt-in-flake-modules.md) | Nix code that only some repos share ships as an opt-in flake-parts module, with a check that runs it on a fixture |
-| [1800](1800-self-hosted-machines.md) | A repo that runs its own machine takes the server base, the microVM host, and the deploy from tabkit, and a test proves each refusal |
+| [1800](1800-self-hosted-machines.md) | A machine runs its services on the host, with the server base and the deploy of tabkit, and a test proves each refusal |
 | [2100](2100-shell-module.md) | The opt-in `shell` module adds shfmt, shellcheck, and a format hook for a repo that keeps shell scripts |
 | [2200](2200-architecture.md) | tabkit is one Rust binary that parses a repository once into a model and runs built-in rules with stable IDs over it |
 | [2300](2300-binary-cache.md) | A repo with two variables uses a binary cache on niks3 and S3, CI pushes with OIDC, and other repos run as before |

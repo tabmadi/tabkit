@@ -43,7 +43,7 @@ let
         activationTimeout = mkOption {
           type = types.ints.positive;
           default = 900;
-          description = "The seconds that an activation may take. A restart of each guest of a host fits in it.";
+          description = "The seconds that an activation may take. A restart of each service of a host fits in it.";
         };
         check = mkOption {
           type = types.bool;

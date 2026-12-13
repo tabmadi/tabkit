@@ -14,7 +14,7 @@ tabkit has one maintainer. It is free to use under the Apache License 2.0, and i
 | `formatter` | nixfmt |
 | `systems` | Linux, on x86-64 and ARM. Linux is the one supported platform |
 | Opt-in flake modules | `template` adds the `templates` output and the `lint-scope` check. `bun`, `go`, and `shell` serve a repo with that part. `deploy` serves a repo that deploys its own machines. Each one has a check |
-| NixOS modules | `server`, `microvm-host`, `mtls-gate`, `nix-cache`, `postgres`, `openbao`, `temporal`, `monitoring`, `cloudflare-origin`, `sops-guests`, `egress`, and `egress-proxy`, for the machines that a repo runs. Each one has a nixosTest |
+| NixOS modules | `server`, `mtls-gate`, `nix-cache`, `postgres`, `openbao`, `temporal`, `monitoring`, `cloudflare-origin`, `egress`, and `egress-proxy`, for the machines that a repo runs. Each one has a nixosTest |
 | Binary cache | `nix-cache-push` in the dev shell, which `just cache-push` runs after the CI gate. The variables `NIX_CACHE_URL` and `NIX_CACHE_PUBLIC_KEY` of a repo turn it on |
 
 ## Getting started
@@ -124,41 +124,21 @@ A project lists the shared files that it changed on purpose in `.config/template
 
 A repo that runs its own machines on NixOS imports a module in its host configuration. The toolchain module never loads them. [ADR-1600](docs/adr/1600-nixos-modules.md) and [ADR-1800](docs/adr/1800-self-hosted-machines.md) list the options of each module.
 
-`server` sets SSH with keys only, the nftables firewall, and Nix with flakes. `microvm-host` runs each guest as a microVM with one routed tap, and the host drops every connection between guests that no flow declares:
+`server` sets SSH with keys only, the nftables firewall, and Nix with flakes. Each service of the machine runs on the host, per ADR-1800:
 
 ```nix
 modules = [
   tabkit.nixosModules.server
-  tabkit.nixosModules.microvm-host
+  tabkit.nixosModules.postgres
   {
     tabkit.server = {
       enable = true;
       adminKeys = [ "ssh-ed25519 AAAA... admin" ];
     };
-    tabkit.microvmHost = {
+    tabkit.postgres = {
       enable = true;
-      gateway = "10.20.0.1";
-      uplink = "eth0";
-      guests.app = {
-        address = "10.20.0.10";
-        mac = "02:00:00:00:00:10";
-        egress = true;
-        publish = [ 443 ];
-        config = ./guests/app.nix;
-      };
-      guests.db = {
-        address = "10.20.0.20";
-        mac = "02:00:00:00:00:20";
-        secrets."db.env" = "/run/secrets/db.env";
-        config = ./guests/db.nix;
-      };
-      flows = [
-        {
-          from = "app";
-          to = "db";
-          ports = [ 5432 ];
-        }
-      ];
+      address = "127.0.0.1";
+      backup.enable = true;
     };
   }
 ];
