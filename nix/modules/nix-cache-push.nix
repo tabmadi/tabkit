@@ -9,6 +9,9 @@ pkgs.writeShellApplication {
     pkgs.jq
     pkgs.curl
     pkgs.coreutils
+    pkgs.findutils
+    pkgs.gnugrep
+    pkgs.gnused
     pkgs.niks3
   ];
   text = ''
@@ -35,7 +38,7 @@ pkgs.writeShellApplication {
 
     # The OIDC token of GitHub Actions, with the cache as its audience. niks3 asks again before the token expires.
     token_script="$(mktemp)"
-    trap 'rm -f "$token_script" "$token_script.paths" "$token_script.failed"' EXIT
+    trap 'rm -f "$token_script" "$token_script".*' EXIT
     cat > "$token_script" <<EOF
     #!/usr/bin/env bash
     set -euo pipefail
@@ -46,21 +49,36 @@ pkgs.writeShellApplication {
     EOF
     chmod +x "$token_script"
 
-    # A path that this job built is ultimate. A path that came from a cache is not. A failed push fails the job, per ADR-2300.
+    # A path that this job built is ultimate. A path that came from a cache is not.
     nix path-info --all --json \
       | jq -r 'to_entries[] | select(.value.ultimate == true) | .key | select(endswith(".drv") | not)' \
-      > "$token_script.paths"
+      > "$token_script.listed"
+    # A garbage collection can remove a path after the job built it. Such a path has nothing to push, and the next job
+    # builds it again. One such path would fail its whole upload batch.
+    xargs -r nix-store --check-validity --print-invalid < "$token_script.listed" > "$token_script.gone"
+    grep -vxF -f "$token_script.gone" "$token_script.listed" > "$token_script.paths" || true
     echo "Pushing $(wc -l < "$token_script.paths") paths that this job built to $url"
-    if ! timeout 600 niks3 push --server-url "$url" --auth-token-script "$token_script" --retry-timeout 30s --stdin \
-      < "$token_script.paths" | jq -r 'select(.status == "error") | "push failed: \(.path): \(.message)"' > "$token_script.failed"; then
-      echo "::error::The push to the binary cache failed."
-      exit 1
+    # A failed upload fails the job, per ADR-2300.
+    pushed=0
+    timeout 600 niks3 push --server-url "$url" --auth-token-script "$token_script" --retry-timeout 30s --stdin \
+      < "$token_script.paths" > "$token_script.json" || pushed=$?
+    jq -r 'select(.status == "error") | "\(.path): \(.message)"' "$token_script.json" > "$token_script.errors" || true
+    # A failed path that is still in the store is a real failure. The error text names every path of a failed batch.
+    cut -d: -f1 "$token_script.errors" | xargs -r nix-store --check-validity --print-invalid > "$token_script.left"
+    cat "$token_script.left" >> "$token_script.gone"
+    grep -vF -f "$token_script.left" "$token_script.errors" > "$token_script.failed" || true
+    if [ -s "$token_script.gone" ]; then
+      sed 's/^/gone from the store: /' "$token_script.gone"
+      echo "::warning::$(wc -l < "$token_script.gone") paths left the store before the push, so the next job builds them again."
     fi
     if [ -s "$token_script.failed" ]; then
-      cat "$token_script.failed"
+      sed 's/^/push failed: /' "$token_script.failed"
       echo "::error::The binary cache refused $(wc -l < "$token_script.failed") paths."
       exit 1
     fi
-    rm -f "$token_script.paths" "$token_script.failed"
+    if [ "$pushed" -ne 0 ] && ! [ -s "$token_script.errors" ]; then
+      echo "::error::The push to the binary cache failed with exit code $pushed."
+      exit 1
+    fi
   '';
 }
