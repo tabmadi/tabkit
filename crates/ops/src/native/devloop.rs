@@ -556,6 +556,8 @@ pub fn ops_grant(args: &[String]) -> Result<()> {
 
 const LH_NET: &str = "lighthouse";
 const LH_IMAGE: &str = "lighthouse/frontend:local";
+/// How long `lighthouse-up` waits for the stack to answer.
+const LH_WAIT_SECONDS: u64 = 180;
 /// The pin of an image in infra/local/image-refs.txt, by its repository, such as `traefik` or `stoplight/prism`.
 /// So the stack runs the image that the cluster runs and the site mirror holds. A pin with a digest drops its tag,
 /// because a mirror holds that image by digest alone. With a registry mirror, the image comes from the mirror.
@@ -741,21 +743,41 @@ fn lighthouse_up(port: &str) -> Result<()> {
         format!("https://127.0.0.1:{port}/"),
         format!("https://127.0.0.1:{port}/auth/self-service/login/flows?id=lighthouse-login"),
     );
-    for _ in 0..60 {
+    // A cold frontend can take most of a minute on a busy runner, so the wait has room for a slow start.
+    let start = std::time::Instant::now();
+    while start.elapsed().as_secs() < LH_WAIT_SECONDS {
         if exec::succeeds("curl", &["-ksf", "-o", "/dev/null", &home])
             && exec::succeeds("curl", &["-ksf", "-o", "/dev/null", &login])
         {
-            ok(&format!("serving https://dev.localtest.me:{port}"));
+            ok(&format!(
+                "serving https://dev.localtest.me:{port} after {} seconds",
+                start.elapsed().as_secs()
+            ));
             return Ok(());
         }
-        sleep(1);
+        sleep(2);
     }
     let _ = exec::status(
         "docker",
-        &["logs", "--tail", "20", "lighthouse-frontend"],
+        &[
+            "ps",
+            "-a",
+            "--filter",
+            "name=lighthouse-",
+            "--format",
+            "{{.Names}} {{.Status}}",
+        ],
         &[],
     );
-    bail!("the stack did not answer on :{port}");
+    for service in ["frontend", "edge", "mock", "kratos"] {
+        eprintln!("--- lighthouse-{service}");
+        let _ = exec::status(
+            "docker",
+            &["logs", "--tail", "30", &format!("lighthouse-{service}")],
+            &[],
+        );
+    }
+    bail!("the stack did not answer on :{port} in {LH_WAIT_SECONDS} seconds");
 }
 
 pub fn lighthouse_stack(args: &[String]) -> Result<()> {
