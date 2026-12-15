@@ -575,12 +575,19 @@ struct Build {
 /// A build that lost its session with the builder, not one that failed on its own steps. The docker-container driver
 /// talks to BuildKit through one `docker exec` stream for each build, and Docker can close those streams under load.
 fn lost_builder(log: &str) -> bool {
-    log.contains("error reading server preface") || log.contains("use of closed network connection")
+    [
+        "error reading server preface",
+        "use of closed network connection",
+        "session healthcheck failed",
+    ]
+    .iter()
+    .any(|sign| log.contains(sign))
 }
 
 /// Builds, pushes, and signs one image, and returns its whole log, so two builds never mix their lines.
 fn build_one(
     build: &Build,
+    local_nix: &Mutex<()>,
     builder: &Builder,
     prefix: &str,
     sha: &str,
@@ -605,6 +612,13 @@ fn build_one(
         .args(&build.args)
         .arg(&build.context)
         .stdin(Stdio::null());
+    // A Nix context is a store path, such as the bun cache of 2 GB in 100k files, sent from this machine through the
+    // build's session. Two at once starved the session healthchecks of every build on the builder, so they take turns.
+    let turn = contexts.iter().any(|arg| arg.starts_with("nix-")).then(|| {
+        local_nix
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    });
     let mut log = String::new();
     for attempt in 1..=2 {
         let Ok(out) = command.output() else {
@@ -625,6 +639,7 @@ fn build_one(
         log.push_str("the connection to the builder closed during the build. Building again\n");
         std::thread::sleep(std::time::Duration::from_secs(10));
     }
+    drop(turn);
     let digest = fs::read_to_string(&meta)
         .ok()
         .and_then(|text| serde_json::from_str::<Value>(&text).ok())
@@ -713,10 +728,12 @@ pub fn build_images(args: &[String]) -> Result<()> {
     let names: Vec<String> = builds.iter().map(|b| b.name.clone()).collect();
     let queue = Arc::new(Mutex::new(builds.into_iter().collect::<VecDeque<_>>()));
     let failed = Arc::new(Mutex::new(Vec::new()));
+    let local_nix = Mutex::new(());
     std::thread::scope(|scope| {
         for _ in 0..parallel.min(names.len().max(1)) {
             let (queue, failed) = (Arc::clone(&queue), Arc::clone(&failed));
-            let (builder, prefix, sha, work_path) = (&builder, &prefix, &sha, &work.0);
+            let (builder, prefix, sha, work_path, local_nix) =
+                (&builder, &prefix, &sha, &work.0, &local_nix);
             scope.spawn(move || {
                 loop {
                     let next = queue
@@ -725,7 +742,8 @@ pub fn build_images(args: &[String]) -> Result<()> {
                         .pop_front();
                     let Some(build) = next else { break };
                     println!("→ building {}", build.name);
-                    let (success, log) = build_one(&build, builder, prefix, sha, work_path);
+                    let (success, log) =
+                        build_one(&build, local_nix, builder, prefix, sha, work_path);
                     print!("::group::{}\n{log}::endgroup::\n", build.name);
                     if !success {
                         failed
@@ -893,6 +911,9 @@ mod tests {
         assert!(lost_builder(
             "ERROR: failed to build: listing workers for Build: failed to list workers: Unavailable: connection error: \
              desc = \"error reading server preface: read unix @->/run/docker.sock: use of closed network connection\""
+        ));
+        assert!(lost_builder(
+            "ERROR: failed to solve: DeadlineExceeded: session healthcheck failed fatally: context deadline exceeded"
         ));
         assert!(!lost_builder(
             "ERROR: failed to solve: process \"/bin/sh -c go build\" did not complete successfully"
