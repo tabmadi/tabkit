@@ -420,8 +420,30 @@ pub fn release_publish() -> Result<()> {
     Ok(())
 }
 
+/// The repository config files that Renovate reads, in its order. Without one, Renovate opens only an onboarding pull
+/// request, and the rules of the repository never apply.
+const RENOVATE_CONFIGS: &[&str] = &[
+    "renovate.json",
+    "renovate.json5",
+    ".github/renovate.json",
+    ".github/renovate.json5",
+    ".gitlab/renovate.json",
+    ".gitlab/renovate.json5",
+    ".renovaterc",
+    ".renovaterc.json",
+    ".renovaterc.json5",
+];
+
 pub fn renovate() -> Result<()> {
     let _token = required("RENOVATE_TOKEN", "RENOVATE_TOKEN is unset")?;
+    if !RENOVATE_CONFIGS
+        .iter()
+        .any(|path| Path::new(path).is_file())
+    {
+        bail!(
+            "no Renovate config in this repository. Add .github/renovate.json, or Renovate opens only an onboarding pull request"
+        );
+    }
     let api = required("GITHUB_API_URL", "GITHUB_API_URL is unset")?;
     let repository = required("GITHUB_REPOSITORY", "GITHUB_REPOSITORY is unset")?;
     let mut envs: Vec<(String, String)> = Vec::new();
