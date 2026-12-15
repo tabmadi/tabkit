@@ -572,6 +572,12 @@ struct Build {
     args: Vec<String>,
 }
 
+/// A build that lost its session with the builder, not one that failed on its own steps. The docker-container driver
+/// talks to BuildKit through one `docker exec` stream for each build, and Docker can close those streams under load.
+fn lost_builder(log: &str) -> bool {
+    log.contains("error reading server preface") || log.contains("use of closed network connection")
+}
+
 /// Builds, pushes, and signs one image, and returns its whole log, so two builds never mix their lines.
 fn build_one(
     build: &Build,
@@ -599,16 +605,25 @@ fn build_one(
         .args(&build.args)
         .arg(&build.context)
         .stdin(Stdio::null());
-    let Ok(out) = command.output() else {
-        return (false, format!("cannot run docker for {}\n", build.name));
-    };
-    let mut log = format!(
-        "{}{}",
-        String::from_utf8_lossy(&out.stdout),
-        String::from_utf8_lossy(&out.stderr)
-    );
-    if !out.status.success() {
-        return (false, log);
+    let mut log = String::new();
+    for attempt in 1..=2 {
+        let Ok(out) = command.output() else {
+            return (false, format!("cannot run docker for {}\n", build.name));
+        };
+        let text = format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        log.push_str(&text);
+        if out.status.success() {
+            break;
+        }
+        if attempt == 2 || !lost_builder(&text) {
+            return (false, log);
+        }
+        log.push_str("the connection to the builder closed during the build. Building again\n");
+        std::thread::sleep(std::time::Duration::from_secs(10));
     }
     let digest = fs::read_to_string(&meta)
         .ok()
@@ -872,6 +887,17 @@ pub fn design_preview(args: &[String]) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn retries_only_a_lost_builder_session() {
+        assert!(lost_builder(
+            "ERROR: failed to build: listing workers for Build: failed to list workers: Unavailable: connection error: \
+             desc = \"error reading server preface: read unix @->/run/docker.sock: use of closed network connection\""
+        ));
+        assert!(!lost_builder(
+            "ERROR: failed to solve: process \"/bin/sh -c go build\" did not complete successfully"
+        ));
+    }
 
     #[test]
     fn pairs_only_the_commands_that_exist() {
