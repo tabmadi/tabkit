@@ -196,7 +196,10 @@ pub fn mock(args: &[String]) -> Result<()> {
                 "deployment/mock",
                 "--timeout=120s",
             ])?;
-            ok("mock serving /api at https://dev.localtest.me:8443/api/products");
+            ok(&format!(
+                "mock serving /api at https://{}:8443/api/products",
+                local_domain()
+            ));
             detail("it answers from the spec's examples. It has no session, no 401, and no state");
             Ok(())
         }
@@ -615,7 +618,16 @@ fn lighthouse_down() {
     let _ = exec::succeeds("docker", &["network", "rm", LH_NET]);
 }
 
+/// The host of the local stacks: `DOMAIN`, as in the cluster, or the template's default.
+fn local_domain() -> String {
+    std::env::var("DOMAIN")
+        .ok()
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(|| "dev.localtest.me".to_string())
+}
+
 fn lighthouse_up(port: &str) -> Result<()> {
+    let domain = local_domain();
     const SPEC: &str = "apps/frontend/public/devportal/openapi/internal.json";
     if !Path::new(SPEC).is_file() {
         bail!("missing {SPEC}. Run `just gen` first");
@@ -651,9 +663,7 @@ fn lighthouse_up(port: &str) -> Result<()> {
     if !status.success() {
         bail!("Docker Buildx failed with {status}");
     }
-    step(&format!(
-        "starting the stack on https://dev.localtest.me:{port}"
-    ));
+    step(&format!("starting the stack on https://{domain}:{port}"));
     let dir = std::env::current_dir()?.join("test/e2e/lighthouse");
     exec::output("docker", &["network", "create", LH_NET])?;
     for service in ["mock", "kratos"] {
@@ -689,7 +699,7 @@ fn lighthouse_up(port: &str) -> Result<()> {
         ],
     )?;
     exec::output("docker", &["start", "lighthouse-mock", "lighthouse-kratos"])?;
-    let public = format!("EDGE_PUBLIC_ORIGIN=https://dev.localtest.me:{port}");
+    let public = format!("EDGE_PUBLIC_ORIGIN=https://{domain}:{port}");
     exec::output(
         "docker",
         &[
@@ -750,7 +760,7 @@ fn lighthouse_up(port: &str) -> Result<()> {
             && exec::succeeds("curl", &["-ksf", "-o", "/dev/null", &login])
         {
             ok(&format!(
-                "serving https://dev.localtest.me:{port} after {} seconds",
+                "serving https://{domain}:{port} after {} seconds",
                 start.elapsed().as_secs()
             ));
             return Ok(());
