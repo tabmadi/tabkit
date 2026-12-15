@@ -23,6 +23,7 @@ pub mod files;
 pub mod forge;
 pub mod forgeops;
 pub mod generate;
+mod integration;
 pub mod links;
 pub mod lint;
 pub mod loki;
@@ -113,6 +114,7 @@ pub const COMMANDS: &[&str] = &[
     "supply-chain-inventory",
     "svc-apply",
     "test-alerts",
+    "test-integration",
 ];
 
 /// Runs one native command from the root of the repository of the caller.
@@ -196,6 +198,7 @@ pub fn run(name: &str, args: &[String]) -> Result<()> {
         "nix-hashes" => generate::nix_hashes(),
         "perf-rederive" => generate::perf_rederive(),
         "test-alerts" => lint::test_alerts(),
+        "test-integration" => integration::run(args),
         "ci-prune-registry" => prune::run(),
         "ci-sign" => sign::run(args),
         "gen-image-allowlist" => allowlist::run(args),
