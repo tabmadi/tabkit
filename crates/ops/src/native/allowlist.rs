@@ -77,8 +77,23 @@ fn push_containers(spec: &MarkedYaml<'_>, keys: &[&str], out: &mut Vec<String>) 
             if let Some(image) = field(container, "image").and_then(yaml::text) {
                 out.push(image);
             }
+            out.extend(flag_images(container));
         }
     }
+}
+
+/// The images that a container passes on as a flag, such as `--acme-http01-solver-image=<ref>`. The process starts a
+/// pod with that image later, so the pod needs it on the list too.
+fn flag_images(container: &MarkedYaml<'_>) -> Vec<String> {
+    ["command", "args"]
+        .iter()
+        .flat_map(|key| field(container, key).map(yaml::items).unwrap_or_default())
+        .filter_map(yaml::text)
+        .filter_map(|arg| {
+            let (name, value) = arg.strip_prefix("--")?.split_once('=')?;
+            name.ends_with("-image").then(|| value.to_string())
+        })
+        .collect()
 }
 
 fn walk(node: &MarkedYaml<'_>, out: &mut Vec<String>) {
@@ -517,6 +532,14 @@ spec:
     spec:
       containers: [{ image: docker.io/a/worker:4 }]
 ---
+kind: Deployment
+spec:
+  template:
+    spec:
+      containers:
+        - image: quay.io/a/controller:7
+          args: ["--v=2", "--acme-http01-solver-image=quay.io/a/solver:7", "--image-pull-policy=Never"]
+---
 kind: ConfigMap
 data:
   template: |
@@ -533,6 +556,7 @@ data:
             "docker.io/a/worker:4",
             "ghcr.io/a/inline:5",
             "ghcr.io/a/sidecar:6",
+            "quay.io/a/solver:7",
         ] {
             assert!(found.contains(want), "{want} is missing");
         }
