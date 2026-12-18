@@ -258,6 +258,7 @@ in
             (import ./nix-cache-push.nix { inherit pkgs; })
             commitRange
             (import ./labels.nix { inherit pkgs; })
+            (import ./ruleset.nix { inherit pkgs; })
             templateTool
           ]
           ++ lib.optional cfg.rules.enable cfg.rules.package
