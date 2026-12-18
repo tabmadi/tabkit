@@ -36,8 +36,6 @@ pub fn run(root: &Path, cfg: &Config, base: &str, all: bool, runtime: bool) -> R
             &[
                 "go.mod",
                 "go.sum",
-                "go.work",
-                "go.work.sum",
                 "package.json",
                 "bun.lock",
                 "bun.nix",
@@ -45,9 +43,9 @@ pub fn run(root: &Path, cfg: &Config, base: &str, all: bool, runtime: bool) -> R
                 "flake.lock",
             ],
         )?,
-        prefixes: cfg.option_strings(ID, "global-prefixes", &["infra/", "tools/", ".github/"])?,
+        prefixes: cfg.option_strings(ID, "global-prefixes", &["infra/", ".github/"])?,
     };
-    let ignored = cfg.option_strings(ID, "runtime-ignore", &["tools/", ".github/", ".forgejo/"])?;
+    let ignored = cfg.option_strings(ID, "runtime-ignore", &[".github/", ".forgejo/"])?;
     let mut files = changed_files(root, base)?;
     if runtime {
         files.retain(|f| !ignored.iter().any(|p| f.starts_with(p.as_str())));

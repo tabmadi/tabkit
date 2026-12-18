@@ -658,7 +658,7 @@ fn naming(ctx: &Ctx<'_>) -> Result<Vec<Finding>> {
         }
     }
     let known = |env: &str| envs.iter().any(|e| e == env) || env == local;
-    let sops = one(ctx, NAMING, "sops", ".sops.yaml")?;
+    let sops = one(ctx, NAMING, "sops", ".config/sops.yaml")?;
     if let Some(source) = ctx.repo.read(&sops) {
         let mut seen = BTreeSet::new();
         for m in ENV_TOKEN.captures_iter(&source) {

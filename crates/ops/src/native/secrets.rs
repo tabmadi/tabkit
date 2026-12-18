@@ -11,7 +11,7 @@ use regex::Regex;
 use super::files::TempDir;
 use super::{detail, exec, ok, step, warn};
 
-const SOPS: &str = ".sops.yaml";
+const SOPS: &str = ".config/sops.yaml";
 const PLACEHOLDER: &str = "age1example";
 const TEMPLATE_RECIPIENT: &str = "age1aapmzzzcs8qm2n9exkel8vtknqsmy9t3k9g99wpypfez8av4uaps0f9gpp";
 
@@ -53,13 +53,13 @@ pub fn age() -> Result<()> {
     }
     println!();
     println!(
-        "Your age public key. Add it to .sops.yaml, then run 'sops updatekeys' on encrypted files:"
+        "Your age public key. Add it to .config/sops.yaml, then run 'sops updatekeys' on encrypted files:"
     );
     println!("  {}", recipient(&file)?);
     Ok(())
 }
 
-/// The text of `.sops.yaml` with the recipient of one anchor replaced. The other recipients stay.
+/// The text of `.config/sops.yaml` with the recipient of one anchor replaced. The other recipients stay.
 fn set_anchor(text: &str, anchor: &str, value: &str) -> Result<String> {
     let pattern =
         Regex::new(&format!(r"(&{anchor}\s+)age1[a-z0-9]+")).context("the anchor pattern")?;
@@ -90,7 +90,7 @@ pub fn bootstrap() -> Result<()> {
         fs::write(SOPS, &new)?;
         if !new.contains(&engineer) {
             bail!(
-                ".sops.yaml does not name the engineer recipient. The &eng_placeholder anchor was not found"
+                ".config/sops.yaml does not name the engineer recipient. The &eng_placeholder anchor was not found"
             );
         }
     }
@@ -102,7 +102,7 @@ pub fn bootstrap() -> Result<()> {
     let public = Path::new("infra/auth/cosign/cosign.pub");
     if public.metadata().map_or(true, |m| m.len() == 0) {
         println!(
-            "  Signing key: add the CI and ops-recovery age recipients to .sops.yaml, then run 'just secrets-cosign'."
+            "  Signing key: add the CI and ops-recovery age recipients to .config/sops.yaml, then run 'just secrets-cosign'."
         );
     }
     Ok(())
@@ -116,7 +116,7 @@ pub fn update_keys() -> Result<()> {
         return Ok(());
     }
     step(&format!(
-        "re-keying {} encrypted file(s) to .sops.yaml",
+        "re-keying {} encrypted file(s) to .config/sops.yaml",
         files.len()
     ));
     let mut failed = Vec::new();
@@ -148,7 +148,7 @@ pub fn update_keys() -> Result<()> {
             files.len()
         );
     }
-    ok("every SOPS file matches .sops.yaml. Commit the diff to grant or revoke access");
+    ok("every SOPS file matches .config/sops.yaml. Commit the diff to grant or revoke access");
     Ok(())
 }
 
@@ -180,12 +180,12 @@ pub fn rotate_local(args: &[String]) -> Result<()> {
     fs::write(key, format!("{}\n{}\n", header.join("\n"), body.join("\n")))?;
     private_mode(key, 0o600)?;
 
-    step("pointing .sops.yaml's cluster_local recipient at it");
+    step("pointing .config/sops.yaml's cluster_local recipient at it");
     let text = set_anchor(&fs::read_to_string(SOPS)?, "cluster_local", &new_recipient)?;
     fs::write(SOPS, &text)?;
     if !text.contains(&new_recipient) {
         bail!(
-            ".sops.yaml still does not name the new recipient. The cluster_local anchor was not found"
+            ".config/sops.yaml still does not name the new recipient. The cluster_local anchor was not found"
         );
     }
     step("re-encrypting the local secrets to the new recipient");
@@ -249,7 +249,7 @@ pub fn cosign() -> Result<()> {
     }
     if fs::read_to_string(SOPS)?.contains(PLACEHOLDER) {
         bail!(
-            ".sops.yaml still has placeholder recipients. Add your real engineer and CI age keys first, with just secrets-age and then .sops.yaml. Nobody can decrypt a signing key encrypted to a placeholder."
+            ".config/sops.yaml still has placeholder recipients. Add your real engineer and CI age keys first, with just secrets-age and then .config/sops.yaml. Nobody can decrypt a signing key encrypted to a placeholder."
         );
     }
     fs::create_dir_all(DIR)?;
@@ -289,7 +289,7 @@ pub fn cosign() -> Result<()> {
     println!(
         "  2. The Kyverno image policies in infra/helm/platform/kyverno name {public} as its attestor."
     );
-    println!("  3. Give CI an age recipient in .sops.yaml and its private half as a forge");
+    println!("  3. Give CI an age recipient in .config/sops.yaml and its private half as a forge");
     println!("     secret, so ci-sign can decrypt this file. Nothing else ever decrypts it.");
     Ok(())
 }
@@ -400,7 +400,7 @@ pub fn gpg() -> Result<()> {
     }
     if fs::read_to_string(SOPS)?.contains(PLACEHOLDER) {
         bail!(
-            ".sops.yaml still has placeholder recipients. Add your real engineer and CI age keys first, with just secrets-age."
+            ".config/sops.yaml still has placeholder recipients. Add your real engineer and CI age keys first, with just secrets-age."
         );
     }
     let work = TempDir::new("gpg")?;

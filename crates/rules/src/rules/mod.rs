@@ -382,15 +382,7 @@ impl Ctx<'_> {
 pub fn run(repo: &Repo, cfg: &Config) -> Result<Vec<Finding>> {
     let mut skipped: Vec<String> = cfg.exclude.clone();
     skipped.extend(cfg.prose.verbatim.iter().cloned());
-    skipped.extend(
-        [
-            "**/*.lock",
-            "**/go.sum",
-            "**/go.work.sum",
-            "**/package-lock.json",
-        ]
-        .map(String::from),
-    );
+    skipped.extend(["**/*.lock", "**/go.sum", "**/package-lock.json"].map(String::from));
     let excluded = Paths::new(&cfg.exclude)?;
     let mut ctx = Ctx {
         repo,

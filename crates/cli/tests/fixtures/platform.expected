@@ -1,4 +1,4 @@
-.sops.yaml: naming/resource: `stg` is not an environment. Write env in full: dev, staging, prod, local
+.config/sops.yaml: naming/resource: `stg` is not an environment. Write env in full: dev, staging, prod, local
 apps/frontend/Dockerfile: service/workspace-copies: `libs/glob/*` matches workspace members but this file never copies libs/glob/
 apps/frontend/Dockerfile: service/workspace-copies: `libs/one` is a workspace member but this file never copies its package.json
 apps/frontend/Dockerfile: service/workspace-copies: `test/e2e` is a workspace member but this file never copies its package.json

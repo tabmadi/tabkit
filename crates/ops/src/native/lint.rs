@@ -69,7 +69,10 @@ pub fn lint_secrets() -> Result<()> {
         .join(".config/gitleaks.toml")
         .to_string_lossy()
         .into_owned();
-    let ignore = root.join(".gitleaksignore").to_string_lossy().into_owned();
+    let ignore = root
+        .join(".config/gitleaksignore")
+        .to_string_lossy()
+        .into_owned();
     let common = [
         "--config",
         &config,

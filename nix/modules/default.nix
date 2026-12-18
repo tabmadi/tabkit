@@ -30,7 +30,10 @@ in
       templateTool = import ./template-tool.nix { inherit pkgs; };
 
       # The configs in .config/ that a tool finds only through an environment variable or a flag.
-      configEnv.GITLEAKS_CONFIG = ".config/gitleaks.toml";
+      configEnv = {
+        GITLEAKS_CONFIG = ".config/gitleaks.toml";
+        SOPS_CONFIG = ".config/sops.yaml";
+      };
       cog = "${pkgs.cocogitto}/bin/cog --config .config/cog.toml";
       git = "${pkgs.gitMinimal}/bin/git";
 
@@ -123,7 +126,7 @@ in
           secrets = {
             enable = true;
             name = "gitleaks";
-            entry = "${pkgs.gitleaks}/bin/gitleaks git --config ${configEnv.GITLEAKS_CONFIG} --pre-commit --staged --no-banner";
+            entry = "${pkgs.gitleaks}/bin/gitleaks git --config ${configEnv.GITLEAKS_CONFIG} --gitleaks-ignore-path .config/gitleaksignore --pre-commit --staged --no-banner";
             pass_filenames = false;
           };
           commit-message = {
@@ -278,7 +281,9 @@ in
 
         checks = {
           lint-md = check "lint-md" [ pkgs.rumdl ] "rumdl check .";
-          lint-secrets = check "lint-secrets" [ pkgs.gitleaks ] "gitleaks dir . --no-banner";
+          lint-secrets = check "lint-secrets" [
+            pkgs.gitleaks
+          ] "gitleaks dir . --gitleaks-ignore-path .config/gitleaksignore --no-banner";
           lint-data = check "lint-data" [ dprint ] "DPRINT_CACHE_DIR=$TMPDIR/dprint dprint check";
           lint-nix = check "lint-nix" [ pkgs.nixfmt ] "find . -name '*.nix' -exec nixfmt --check {} +";
           lint-just = check "lint-just" [ pkgs.just ] "just --fmt --check";
