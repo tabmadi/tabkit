@@ -13,9 +13,12 @@ use tabkit_core::finding::Finding;
 static FLOATING: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(:latest|:stable|:main)([^A-Za-z0-9_.-]|$)").expect("a built-in pattern compiles")
 });
+// A remote action, `owner/repo@ref`. A local action, `./path`, is part of the repository.
 static ACTION: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"uses: [^ ]+@(main|master|develop)\b").expect("a built-in pattern compiles")
+    Regex::new(r"uses: ([A-Za-z0-9_.-]+/[^@\s]+)@([^\s#]+)").expect("a built-in pattern compiles")
 });
+static SHA: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^[0-9a-f]{40}$").expect("a built-in pattern compiles"));
 static BARE_STATUS: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
         r#"(echo|printf)(\s+-[a-zA-Z]+)*\s+["'](\s*(✓|✗|⚠|→)|(WARN(ING)?|ERROR|FAIL(ED)?|OK)\b)"#,
@@ -61,7 +64,11 @@ fn images(ctx: &Ctx<'_>) -> Result<Vec<Finding>> {
     let use_paths = ctx.paths(
         USES,
         "paths",
-        &[".github/workflows/**", ".forgejo/workflows/**"],
+        &[
+            ".github/workflows/**",
+            ".forgejo/workflows/**",
+            ".github/actions/**",
+        ],
     )?;
     let mut out = Vec::new();
     for path in ctx.files() {
@@ -78,8 +85,14 @@ fn images(ctx: &Ctx<'_>) -> Result<Vec<Finding>> {
                 let message = format!("floating tag `{}`: pin a version or a digest", &m[1]);
                 out.push(Finding::new(path, i + 1, TAG, message));
             }
-            if uses && let Some(m) = ACTION.find(line) {
-                let message = format!("`{}` floats: pin a version or a SHA", m.as_str());
+            if uses
+                && let Some(m) = ACTION.captures(line)
+                && !SHA.is_match(&m[2])
+            {
+                let message = format!(
+                    "`{}@{}` can move: pin the commit SHA, with the version in a comment",
+                    &m[1], &m[2]
+                );
                 out.push(Finding::new(path, i + 1, USES, message));
             }
         }

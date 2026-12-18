@@ -91,15 +91,16 @@ services/orders: service/databases: owns a schema but infra/helm/platform/networ
 services/orders: service/databases: ships migrations but no database named `orders` is created in infra/helm/platform/postgres/values.yaml
 services/orders: service/databases: two migrations share version 1, so they cannot apply to a fresh database
 services/orders/cmd/server/main.go:4: go/call-args: call arguments are partly broken across lines: use one line, or one argument on each line
+services/orders/internal/handlers/grant.go:4: go/authz-dual-write: an authorization tuple is written outside an activity. Write the row and the tuple as two activities of one workflow
 services/orders/internal/money.go:4: money/no-float: `Price` is monetary and float64. Use the money type
 services/orders/internal/money.go:5: money/no-float: `TotalCents` names minor units. A monetary value is the money type
 services/orders/internal/workflows/flow.go:4: go/activity-register: `Unknown` is executed here but never registered in services/orders/cmd/worker/main.go
-services/orders/justfile: go/service-deps: recipe `server` declares svc-ghost but nothing in the closure uses it
-services/orders/justfile: go/service-deps: recipe `server` uses dep-temporal but does not declare it
-services/orders/justfile: go/service-deps: recipe `worker` uses dep-temporal but does not declare it
+services/orders/justfile: go/service-deps: recipe `server` declares `svc ghost` but nothing in the closure uses it
+services/orders/justfile: go/service-deps: recipe `server` uses `dep-temporal` but does not declare it
+services/orders/justfile: go/service-deps: recipe `worker` uses `dep-temporal` but does not declare it
 services/orders/justfile: service/ports: the registry says 8080, and this file binds 9999
 services/orders/migrations/1_a.sql: sql/pii-tag: orders:t.email holds personal data by its name and has no pii: tag. Add one, or pii:none if it does not
 services/orders/migrations/1_a.sql: sql/pii-tag: orders:t.note is tagged pii:bogus, which is not a class. Use one of: none, contact, name, identifier, government_id, financial, location, device, special_category, free_text
 services/orders/openapi.yaml: api/prefixes: routes `shared` at the edge but its spec has no /shared path
 services/orders/openapi.yaml:10: money/spec: `price` is a monetary property but is type: number, not $ref: Money
-✗ 104 findings in 41 files. `tabkit rules` explains each rule
+✗ 105 findings in 42 files. `tabkit rules` explains each rule

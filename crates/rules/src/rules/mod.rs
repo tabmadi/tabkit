@@ -308,6 +308,10 @@ pub const RULES: &[(&str, &str)] = &[
         "A service entrypoint declares what its code uses",
     ),
     (
+        "go/authz-dual-write",
+        "A service writes an authorization tuple only from an activity",
+    ),
+    (
         "money/spec",
         "A monetary property of a spec is the shared money component",
     ),

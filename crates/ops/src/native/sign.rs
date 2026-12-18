@@ -142,7 +142,11 @@ pub fn run(args: &[String]) -> Result<()> {
 
     step("generating the SPDX SBOM");
     let sbom = work.file("sbom.spdx.json");
-    exec::status("syft", &[image, "-o", &format!("spdx-json={sbom}")], &[])?;
+    exec::status(
+        "trivy",
+        &["image", "--format", "spdx-json", "--output", &sbom, image],
+        &[],
+    )?;
 
     step("attaching the SBOM and the provenance");
     exec::status(

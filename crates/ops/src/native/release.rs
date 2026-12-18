@@ -306,6 +306,42 @@ pub fn scan(args: &[String]) -> Result<()> {
         ".config/trivyignore.yaml",
     ])?;
     ok(&format!("no {severity} misconfigurations"));
+    licenses()
+}
+
+/// Trivy reads a licence from the installed package, not from the lockfile. So the dependencies are installed first,
+/// or the scan passes with nothing read. Forbidden and restricted licences fail, by the classes of Trivy.
+fn licenses() -> Result<()> {
+    if Path::new("bun.lock").is_file() {
+        step("installing the JS dependencies for the licence scan");
+        exec::status(
+            "bun",
+            &["install", "--frozen-lockfile", "--ignore-scripts"],
+            &[],
+        )?;
+    }
+    if Path::new("go.mod").is_file() {
+        step("downloading the Go modules for the licence scan");
+        exec::status("go", &["mod", "download"], &[])?;
+    }
+    step("scanning the licences of the dependencies, forbidden and restricted");
+    let mut args = vec![
+        "fs",
+        "--scanners",
+        "license",
+        "--severity",
+        "HIGH,CRITICAL",
+        "--exit-code",
+        "1",
+        "--no-progress",
+    ];
+    // The licences live in node_modules, so this scan reads it, and skips the rest.
+    for pair in SCAN_SKIP.chunks(2).filter(|p| p[1] != "**/node_modules") {
+        args.extend(pair);
+    }
+    args.push(".");
+    exec::status("trivy", &args, &[])?;
+    ok("no forbidden or restricted licences");
     Ok(())
 }
 

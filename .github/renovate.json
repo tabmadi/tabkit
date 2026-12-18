@@ -3,7 +3,8 @@
   "extends": [
     "config:recommended",
     ":semanticCommits",
-    ":dependencyDashboard"
+    ":dependencyDashboard",
+    "helpers:pinGitHubActionDigests"
   ],
   "description": [
     "Dependency updates, per ADR-0100. Renovate opens the pull request, and the CI gate decides. It merges nothing.",

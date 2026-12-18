@@ -255,8 +255,11 @@ fn helm_available() -> bool {
 
 #[expect(clippy::too_many_lines, reason = "the inputs of one render, in order")]
 pub fn check(ctx: &Ctx<'_>) -> Result<Vec<Finding>> {
-    if !ctx.cfg.enabled(RULE) || !helm_available() {
+    if !ctx.cfg.enabled(RULE) {
         return Ok(Vec::new());
+    }
+    if !helm_available() {
+        bail!("{RULE} needs helm on PATH. Run it in the dev shell");
     }
     let option = |key: &str, default: &str| -> Result<String> {
         Ok(ctx

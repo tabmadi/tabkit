@@ -82,7 +82,7 @@ cite = "ADR-0111"
 
 A generator writes nothing until its first key is set: `rules-path`, `output`, `source`, `out-dir`, or `doc`.
 
-These rules run only when a `[rules]` table adopts them, for the rule or for its group: `image/floating-tag`, `image/unpinned-action`, `script/log-vocabulary`, `docs/headcount`, `docs/stack-table`, `docs/principles`, `project/identity`, `service/node-scope`, `service/contract`, `helm/app-version`, `sql/pii-tag`, `api/audience`, `api/prefixes`, `go/call-args`, `go/activity-register`, `go/service-deps`, `money/spec`, `money/no-float`, `money/typescript`, and `kube/resource-governance`. Their input exists in most repositories.
+These rules run only when a `[rules]` table adopts them, for the rule or for its group: `image/floating-tag`, `script/log-vocabulary`, `docs/headcount`, `docs/stack-table`, `docs/principles`, `project/identity`, `service/node-scope`, `service/contract`, `helm/app-version`, `sql/pii-tag`, `api/audience`, `api/prefixes`, `go/call-args`, `go/activity-register`, `go/service-deps`, `go/authz-dual-write`, `money/spec`, `money/no-float`, `money/typescript`, and `kube/resource-governance`. Their input exists in most repositories.
 
 `tabkit check --only money,go/call-args` runs only those rule IDs or groups. An opt-in rule still needs its `[rules]` table.
 

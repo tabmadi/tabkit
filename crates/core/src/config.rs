@@ -21,7 +21,6 @@ pub const ON_DEMAND: &[&str] = &[
 /// Rules that run only when a `[rules]` table adopts them.
 pub const OPT_IN: &[&str] = &[
     "image/floating-tag",
-    "image/unpinned-action",
     "script/log-vocabulary",
     "docs/headcount",
     "docs/stack-table",
@@ -36,6 +35,7 @@ pub const OPT_IN: &[&str] = &[
     "go/call-args",
     "go/activity-register",
     "go/service-deps",
+    "go/authz-dual-write",
     "money/spec",
     "money/no-float",
     "money/typescript",

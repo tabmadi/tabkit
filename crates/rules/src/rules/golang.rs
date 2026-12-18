@@ -17,6 +17,7 @@ use tabkit_core::repo::Repo;
 const CALL_ARGS: &str = "go/call-args";
 const ACTIVITY: &str = "go/activity-register";
 const DEPS: &str = "go/service-deps";
+const DUAL_WRITE: &str = "go/authz-dual-write";
 
 fn re(pattern: &str) -> Regex {
     Regex::new(pattern).expect("a built-in pattern compiles")
@@ -31,6 +32,7 @@ pub fn check(ctx: &Ctx<'_>) -> Result<Vec<Finding>> {
     let mut out = call_args(ctx)?;
     out.extend(activity_register(ctx)?);
     out.extend(service_deps(ctx)?);
+    out.extend(authz_dual_write(ctx)?);
     Ok(out)
 }
 
@@ -346,6 +348,44 @@ fn activity_register(ctx: &Ctx<'_>) -> Result<Vec<Finding>> {
     Ok(out)
 }
 
+/// A service writes an authorization tuple only from an activity, so the row and the tuple are two steps of one
+/// workflow and a retry finishes both. A `Grant` or `Revoke` call anywhere else in a service is a finding.
+fn authz_dual_write(ctx: &Ctx<'_>) -> Result<Vec<Finding>> {
+    if !ctx.cfg.enabled(DUAL_WRITE) {
+        return Ok(Vec::new());
+    }
+    let mut out = Vec::new();
+    for path in ctx.repo.files.iter().filter(|f| {
+        f.strip_prefix("services/").is_some_and(|rest| {
+            !rest.starts_with('_')
+                && rest.ends_with(".go")
+                && !rest.ends_with("_test.go")
+                && !rest.contains("/internal/activities/")
+        })
+    }) {
+        let Some(source) = ctx.repo.read(path) else {
+            continue;
+        };
+        if is_generated(&source) {
+            continue;
+        }
+        let tree = parse(&source)?;
+        walk(tree.root_node(), &mut |node| {
+            if node.kind() == "call_expression"
+                && matches!(method_name(node, &source), Some("Grant" | "Revoke"))
+            {
+                out.push(Finding::new(
+                    path,
+                    node.start_position().row + 1,
+                    DUAL_WRITE,
+                    "an authorization tuple is written outside an activity. Write the row and the tuple as two activities of one workflow",
+                ));
+            }
+        });
+    }
+    Ok(out)
+}
+
 #[derive(Deserialize)]
 struct Package {
     #[serde(rename = "ImportPath")]
@@ -406,12 +446,22 @@ fn declared_deps(text: &str) -> BTreeMap<String, BTreeSet<String>> {
             .get(i + 1)
             .and_then(|h| h.get(0))
             .map_or(text.len(), |m| m.start());
+        // `svc <name>` is one dependency: the root recipe `svc` with the service as its argument.
         let deps: BTreeSet<String> = ROOT_CALL
             .captures_iter(&text[whole.end()..end])
             .flat_map(|c| {
-                c[1].split_whitespace()
-                    .map(str::to_owned)
-                    .collect::<Vec<_>>()
+                let mut words = c[1].split_whitespace();
+                let mut found = Vec::new();
+                while let Some(word) = words.next() {
+                    match (word, words.clone().next()) {
+                        ("svc", Some(name)) => {
+                            found.push(format!("svc {name}"));
+                            words.next();
+                        }
+                        _ => found.push(word.to_owned()),
+                    }
+                }
+                found
             })
             .collect();
         out.insert(header[1].to_owned(), deps);
@@ -466,22 +516,23 @@ fn service_deps(ctx: &Ctx<'_>) -> Result<Vec<Finding>> {
                     }
                     let callee = name.to_lowercase();
                     if callee != *service && services.contains(&callee.as_str()) {
-                        required.insert(format!("svc-{callee}"));
+                        required.insert(format!("svc {callee}"));
                     }
                 }
             }
             let empty = BTreeSet::new();
             let listed = declared.get(command).unwrap_or(&empty);
             for dep in required.difference(listed) {
-                let message = format!("recipe `{command}` uses {dep} but does not declare it");
+                let message = format!("recipe `{command}` uses `{dep}` but does not declare it");
                 out.push(Finding::new(&justfile, 0, DEPS, message));
             }
             for dep in listed
                 .difference(&required)
-                .filter(|d| d.starts_with("dep-") || d.starts_with("svc-"))
+                .filter(|d| d.starts_with("dep-") || d.starts_with("svc "))
             {
-                let message =
-                    format!("recipe `{command}` declares {dep} but nothing in the closure uses it");
+                let message = format!(
+                    "recipe `{command}` declares `{dep}` but nothing in the closure uses it"
+                );
                 out.push(Finding::new(&justfile, 0, DEPS, message));
             }
         }
@@ -541,9 +592,9 @@ mod tests {
 
     #[test]
     fn a_recipe_declares_its_root_calls() {
-        let text = "server: env\n    just --justfile ../../justfile dep-postgres svc-orders\n    go run .\n\ntest:\n    go test\n";
+        let text = "server: env\n    just --justfile ../../justfile dep-postgres svc orders\n    go run .\n\ntest:\n    go test\n";
         let got = declared_deps(text);
-        assert!(got["server"].contains("dep-postgres") && got["server"].contains("svc-orders"));
+        assert!(got["server"].contains("dep-postgres") && got["server"].contains("svc orders"));
         assert_eq!(got["test"].len(), 0);
     }
 }

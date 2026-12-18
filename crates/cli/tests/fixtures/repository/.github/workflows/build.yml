@@ -4,6 +4,9 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@main
+      - uses: actions/cache@v6.1.0
+      - uses: actions/upload-artifact@0123456789abcdef0123456789abcdef01234567 # v7.0.2
+      - uses: ./.github/actions/setup
       - run: curl example.test
       - run: |
           set -euo pipefail
