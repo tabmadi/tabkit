@@ -235,7 +235,7 @@ pub fn frontend_sourcemaps(args: &[String]) -> Result<()> {
     command.extend([
         "--artifact-type", "application/vnd.platform.sourcemaps.v1+zstd",
         "--annotation", &revision,
-        "--annotation", "org.opencontainers.image.description=Browser source maps, kept for each release, per ADR-0503. Never served to a browser.",
+        "--annotation", "org.opencontainers.image.description=Browser source maps, kept for each release, per ADR-0500. Never served to a browser.",
         &layer,
     ]);
     exec::status("oras", &command, &[])?;

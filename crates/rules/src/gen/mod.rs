@@ -3,6 +3,7 @@
 mod admin;
 mod build_path;
 mod data_classes;
+mod deferred_components;
 mod rules_index;
 mod shared_components;
 mod zod;
@@ -66,6 +67,12 @@ pub const GENERATORS: &[Generator] = &[
         id: "gen/build-path",
         what: "The table of the recipes that CI, checks, and hooks reach",
         run: build_path::run,
+        owned: owns_nothing,
+    },
+    Generator {
+        id: "gen/deferred-components",
+        what: "The deferred components of the deferral register, from the table that lists them",
+        run: deferred_components::run,
         owned: owns_nothing,
     },
     Generator {
