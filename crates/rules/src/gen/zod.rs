@@ -256,10 +256,12 @@ fn zod_string(schema: &Schema) -> String {
         let quoted: Vec<String> = schema.values.iter().map(|v| format!("\"{v}\"")).collect();
         return format!("z.enum([{}])", quoted.join(", "));
     }
-    let mut out = "z.string()".to_owned();
-    if schema.format == "date-time" {
-        out.push_str(".datetime()");
-    }
+    // Zod 4 checks a date-time with its own format schema. `z.string().datetime()` is deprecated.
+    let mut out = if schema.format == "date-time" {
+        "z.iso.datetime()".to_owned()
+    } else {
+        "z.string()".to_owned()
+    };
     if let Some(n) = schema.min_length {
         let _ = write!(out, ".min({n})");
     }
@@ -351,6 +353,13 @@ mod tests {
             out,
             "// api\n\nexport const moneySchema = z.string().regex(/^[0-9]+$/);\n\nexport const thingSchema = z.object({\n  \"kind-of\": z.enum([\"a\", \"b\"]).optional(),\n  price: moneySchema,\n  size: z.number().int().min(1).max(1e+06).optional(),\n});\n\nexport const createThingSchema = thingSchema;\nexport type CreateThingInput = z.infer<typeof createThingSchema>;\n"
         );
+    }
+
+    #[test]
+    fn a_date_time_uses_the_format_schema() {
+        let spec = "paths:\n  /a:\n    post:\n      operationId: logIt\n      requestBody:\n        content:\n          application/json:\n            schema:\n              type: object\n              required: [at]\n              properties:\n                at:\n                  type: string\n                  format: date-time\n";
+        let out = render("api", spec, "").unwrap().unwrap();
+        assert!(out.contains("at: z.iso.datetime(),"), "{out}");
     }
 
     #[test]
