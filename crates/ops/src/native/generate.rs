@@ -75,7 +75,7 @@ pub fn gen_openapi() -> Result<()> {
             "node",
             &[
                 "--import",
-                "./scripts/lib/typescript6.mjs",
+                TYPESCRIPT6,
                 "node_modules/openapi-typescript/bin/cli.js",
                 &text,
                 "--output",
@@ -89,6 +89,10 @@ pub fn gen_openapi() -> Result<()> {
     let _ = exec::succeeds("bun", &["install", "--linker=hoisted"]);
     Ok(())
 }
+
+// openapi-typescript builds its output with the JavaScript API of TypeScript, which TypeScript 7 does not have.
+// This Node hook hands it @typescript/typescript6, the API package of TypeScript 6, so the repo stays on TypeScript 7.
+const TYPESCRIPT6: &str = "data:text/javascript,import{registerHooks}from'node:module';registerHooks({resolve(s,c,n){return n(s==='typescript'?'@typescript/typescript6':s,c)}})";
 
 const RESOLVE: &str = r#".info.x-audience as $svc | (.paths.[].[] | select(tag == "!!map")) |= (.x-audience = (.x-audience // $svc // "cluster"))"#;
 const MERGE: &str = "(. as $item ireduce ({}; . * $item))";
