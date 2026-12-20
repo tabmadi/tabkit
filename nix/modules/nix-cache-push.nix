@@ -35,6 +35,8 @@ pkgs.writeShellApplication {
     for shell in $(nix eval --json ".#devShells.$system" --apply builtins.attrNames | jq -r '.[]'); do
       nix build --no-link ".#devShells.$system.$shell"
     done
+    # The shell holds only stubs, so the tools themselves go too, and a later job fetches each one from the cache.
+    nix build --no-link ".#packages.$system.tabkit-tools"
 
     # The OIDC token of GitHub Actions, with the cache as its audience. niks3 asks again before the token expires.
     token_script="$(mktemp)"

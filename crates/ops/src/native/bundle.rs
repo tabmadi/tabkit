@@ -73,8 +73,10 @@ fn export(args: &[String]) -> Result<()> {
         ],
     )?;
     let default_shell = format!(".#devShells.{system}.default");
+    // The shell holds only stubs, so the bundle carries every tool, and a site with no network can call each one.
+    let tools = format!(".#packages.{system}.tabkit-tools");
     let installables: Vec<&str> = if installables.is_empty() {
-        vec![default_shell.as_str()]
+        vec![default_shell.as_str(), tools.as_str()]
     } else {
         installables.to_vec()
     };

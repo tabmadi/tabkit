@@ -26,6 +26,8 @@ in
     let
       cfg = config.tabkit;
 
+      lazy = import ./lazy.nix { inherit pkgs lib; };
+
       # Pins the template of the repo and compares the shared files, per the template ADR of the repo.
       templateTool = import ./template-tool.nix { inherit pkgs; };
 
@@ -94,107 +96,150 @@ in
         echo "✓ commit messages conform to Conventional Commits"
       '';
 
+      hookSet = {
+        markdown = {
+          enable = true;
+          name = "rumdl";
+          entry = "${pkgs.rumdl}/bin/rumdl check";
+          files = "\\.md$";
+        };
+        data = {
+          enable = true;
+          name = "dprint";
+          entry = "${dprint}/bin/dprint check --allow-no-files";
+          files = "\\.(jsonc?|toml|ya?ml)$";
+        };
+        nix = {
+          enable = true;
+          name = "nixfmt";
+          entry = "${pkgs.nixfmt}/bin/nixfmt --check";
+          files = "\\.nix$";
+        };
+        justfile = {
+          enable = true;
+          name = "just --fmt";
+          entry = "${pkgs.just}/bin/just --fmt --check";
+          files = "(^|/)justfile$";
+          pass_filenames = false;
+        };
+        secrets = {
+          enable = true;
+          name = "gitleaks";
+          entry = "${pkgs.gitleaks}/bin/gitleaks git --config ${configEnv.GITLEAKS_CONFIG} --gitleaks-ignore-path .config/gitleaksignore --pre-commit --staged --no-banner";
+          pass_filenames = false;
+        };
+        commit-message = {
+          enable = true;
+          name = "cog verify, title only";
+          # `git commit --verbose` puts an uncommented diff after the scissors line.
+          entry = "${pkgs.writeShellScript "commit-title-only" ''
+            ${cog} verify --file "$1" || exit 1
+            body=$(${pkgs.gnused}/bin/sed '/^. -* >8 -*$/,$d' "$1" | ${git} stripspace --strip-comments | ${pkgs.coreutils}/bin/tail -n +2)
+            if [ -n "$body" ]; then
+              echo "A commit message is a title only, with no body." >&2
+              exit 1
+            fi
+          ''}";
+          stages = [ "commit-msg" ];
+        };
+        # Only the commits that this push adds. Older history can predate the convention.
+        # Before the first push, origin/master does not exist, so every commit is checked.
+        commit-range = {
+          enable = true;
+          name = "cog check, title only";
+          entry = "${pkgs.writeShellScript "cog-check-range" ''
+            if ${git} rev-parse --quiet --verify origin/master > /dev/null; then
+              range=origin/master..HEAD
+              ${cog} check "$range" || exit 1
+            else
+              range=HEAD
+              ${cog} check || exit 1
+            fi
+            status=0
+            for commit in $(${git} rev-list "$range"); do
+              if [ -n "$(${git} log -1 --format=%b "$commit")" ]; then
+                echo "Commit $commit has a body. A commit message is a title only." >&2
+                status=1
+              fi
+            done
+            exit "$status"
+          ''}";
+          stages = [ "pre-push" ];
+          pass_filenames = false;
+          always_run = true;
+        };
+        ci = {
+          enable = true;
+          name = "just ci";
+          entry = "${pkgs.just}/bin/just ci";
+          stages = [ "pre-push" ];
+          pass_filenames = false;
+          always_run = true;
+        };
+      }
+      // lib.optionalAttrs cfg.rules.enable {
+        prose = {
+          enable = true;
+          name = "tabkit";
+          entry = "${lib.getExe cfg.rules.package} check";
+          pass_filenames = false;
+        };
+      }
+      // lib.mapAttrs (_: hook: { enable = true; } // hook) cfg.hooks;
+
+      # Each hook runs through a stub of its own one-line script, so a commit fetches only the tools of the hooks
+      # that run, per ADR-1500.
+      hookScripts = lib.mapAttrs (
+        name: hook: pkgs.writeShellScriptBin "tabkit-hook-${name}" "exec ${hook.entry} \"$@\""
+      ) (lib.filterAttrs (_: hook: hook ? entry) hookSet);
       hooks = localInputs.git-hooks.lib.${system}.run {
         src = self;
         package = pkgs.prek;
-        hooks = {
-          markdown = {
-            enable = true;
-            name = "rumdl";
-            entry = "${pkgs.rumdl}/bin/rumdl check";
-            files = "\\.md$";
-          };
-          data = {
-            enable = true;
-            name = "dprint";
-            entry = "${dprint}/bin/dprint check --allow-no-files";
-            files = "\\.(jsonc?|toml|ya?ml)$";
-          };
-          nix = {
-            enable = true;
-            name = "nixfmt";
-            entry = "${pkgs.nixfmt}/bin/nixfmt --check";
-            files = "\\.nix$";
-          };
-          justfile = {
-            enable = true;
-            name = "just --fmt";
-            entry = "${pkgs.just}/bin/just --fmt --check";
-            files = "(^|/)justfile$";
-            pass_filenames = false;
-          };
-          secrets = {
-            enable = true;
-            name = "gitleaks";
-            entry = "${pkgs.gitleaks}/bin/gitleaks git --config ${configEnv.GITLEAKS_CONFIG} --gitleaks-ignore-path .config/gitleaksignore --pre-commit --staged --no-banner";
-            pass_filenames = false;
-          };
-          commit-message = {
-            enable = true;
-            name = "cog verify, title only";
-            # `git commit --verbose` puts an uncommented diff after the scissors line.
-            entry = "${pkgs.writeShellScript "commit-title-only" ''
-              ${cog} verify --file "$1" || exit 1
-              body=$(${pkgs.gnused}/bin/sed '/^. -* >8 -*$/,$d' "$1" | ${git} stripspace --strip-comments | ${pkgs.coreutils}/bin/tail -n +2)
-              if [ -n "$body" ]; then
-                echo "A commit message is a title only, with no body." >&2
-                exit 1
-              fi
-            ''}";
-            stages = [ "commit-msg" ];
-          };
-          # Only the commits that this push adds. Older history can predate the convention.
-          # Before the first push, origin/master does not exist, so every commit is checked.
-          commit-range = {
-            enable = true;
-            name = "cog check, title only";
-            entry = "${pkgs.writeShellScript "cog-check-range" ''
-              if ${git} rev-parse --quiet --verify origin/master > /dev/null; then
-                range=origin/master..HEAD
-                ${cog} check "$range" || exit 1
-              else
-                range=HEAD
-                ${cog} check || exit 1
-              fi
-              status=0
-              for commit in $(${git} rev-list "$range"); do
-                if [ -n "$(${git} log -1 --format=%b "$commit")" ]; then
-                  echo "Commit $commit has a body. A commit message is a title only." >&2
-                  status=1
-                fi
-              done
-              exit "$status"
-            ''}";
-            stages = [ "pre-push" ];
-            pass_filenames = false;
-            always_run = true;
-          };
-          ci = {
-            enable = true;
-            name = "just ci";
-            entry = "${pkgs.just}/bin/just ci";
-            stages = [ "pre-push" ];
-            pass_filenames = false;
-            always_run = true;
-          };
-        }
-        // lib.optionalAttrs cfg.rules.enable {
-          prose = {
-            enable = true;
-            name = "tabkit";
-            entry = "${lib.getExe cfg.rules.package} check";
-            pass_filenames = false;
-          };
-        }
-        // lib.mapAttrs (_: hook: { enable = true; } // hook) cfg.hooks;
+        hooks = lib.mapAttrs (
+          name: hook:
+          hook
+          // lib.optionalAttrs (hookScripts ? ${name}) {
+            entry = "${lazy.stub { } hookScripts.${name}}/bin/tabkit-hook-${name}";
+          }
+        ) hookSet;
       };
+
+      # Every tool of the dev shell. The shell holds a stub of each, and the stub fetches it on first use.
+      tools = [
+        pkgs.just
+        pkgs.cocogitto
+        pkgs.rumdl
+        pkgs.gitleaks
+        dprint
+        pkgs.nixd
+        pkgs.nixfmt
+        (import ./nix-cache-push.nix { inherit pkgs; })
+        commitRange
+        (import ./labels.nix { inherit pkgs; })
+        (import ./ruleset.nix { inherit pkgs; })
+        templateTool
+      ]
+      ++ lib.optional cfg.rules.enable cfg.rules.package
+      ++ cfg.packages;
     in
     {
       options.tabkit = {
         packages = mkOption {
           type = types.listOf types.package;
           default = [ ];
-          description = "The language tools of the repo. They join the base dev shell.";
+          description = "The language tools of the repo. They join the base dev shell as stubs, and each is fetched on first use.";
+        };
+        programs = mkOption {
+          type = types.attrsOf (types.listOf types.str);
+          default = { };
+          example = lib.literalExpression "{ mypkg = [ \"mypkg-helper\" ]; }";
+          description = "More programs of a package, by package name, that need a stub before the first fetch. The main program always has one.";
+        };
+        tools = mkOption {
+          type = types.listOf types.package;
+          readOnly = true;
+          default = tools;
+          description = "Read only. Every real tool of the dev shell, for a check or a wrapper that needs one.";
         };
         hooks = mkOption {
           type = types.attrsOf types.attrs;
@@ -246,26 +291,18 @@ in
       };
 
       config = {
+        # `nix build .#tabkit-tools` fetches every tool and hook at once. A bundle and the cache push use it.
+        packages.tabkit-tools = lazy.all (tools ++ lib.attrValues hookScripts);
+
         devShells.default = (if cfg.compiler then pkgs.mkShell else pkgs.mkShellNoCC) {
-          packages = [
-            pkgs.just
-            pkgs.cocogitto
-            pkgs.rumdl
-            pkgs.gitleaks
-            dprint
-            pkgs.nixd
-            pkgs.nixfmt
-            (import ./nix-cache-push.nix { inherit pkgs; })
-            commitRange
-            (import ./labels.nix { inherit pkgs; })
-            (import ./ruleset.nix { inherit pkgs; })
-            templateTool
-          ]
-          ++ lib.optional cfg.rules.enable cfg.rules.package
-          ++ cfg.packages;
+          packages = map (lazy.stub cfg.programs) tools ++ [
+            (lazy.command (tools ++ lib.attrValues hookScripts))
+          ];
           env = configEnv // cfg.env;
           # The egress file of the machine, per ADR-1300. A value that the shell already has wins.
+          # The real programs of fetched tools come first on PATH. Their stubs stand behind them.
           shellHook = hooks.shellHook + ''
+            PATH="$(tabkit-tools prune):$PATH"
             if [ -r /etc/tabkit/egress.env ]; then
               while IFS='=' read -r key value; do
                 case "$key" in
