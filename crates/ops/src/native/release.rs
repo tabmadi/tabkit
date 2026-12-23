@@ -261,6 +261,43 @@ const SCAN_SKIP: [&str; 14] = [
     "**/*.dockerignore",
 ];
 
+/// The findings that no gate fails on, each with its reason, per ADR-0113.
+const IGNORE: &str = ".config/trivyignore.yaml";
+
+/// The severity that fails a gate: `TRIVY_SEVERITY`, or HIGH and CRITICAL.
+fn gate_severity() -> String {
+    std::env::var("TRIVY_SEVERITY")
+        .ok()
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(|| "HIGH,CRITICAL".to_string())
+}
+
+/// Fails on a fixable vulnerability at the gate severity in a built image, so an image with one is never signed.
+pub fn scan_image(image: &str) -> Result<()> {
+    let severity = gate_severity();
+    step(&format!("scanning {image}, severity {severity}"));
+    exec::status(
+        "trivy",
+        &[
+            "image",
+            "--scanners",
+            "vuln",
+            "--severity",
+            &severity,
+            "--ignore-unfixed",
+            "--exit-code",
+            "1",
+            "--ignorefile",
+            IGNORE,
+            "--no-progress",
+            image,
+        ],
+        &[],
+    )?;
+    ok(&format!("no fixable {severity} findings in the image"));
+    Ok(())
+}
+
 fn trivy(front: &[&str]) -> Result<()> {
     let mut args = vec!["fs"];
     args.extend(front);
@@ -277,10 +314,7 @@ pub fn scan(args: &[String]) -> Result<()> {
         step("every misconfiguration, at every severity");
         return trivy(&["--scanners", "misconfig"]);
     }
-    let severity = std::env::var("TRIVY_SEVERITY")
-        .ok()
-        .filter(|v| !v.is_empty())
-        .unwrap_or_else(|| "HIGH,CRITICAL".to_string());
+    let severity = gate_severity();
     step(&format!("scanning dependencies, severity {severity}"));
     trivy(&[
         "--scanners",
@@ -290,6 +324,8 @@ pub fn scan(args: &[String]) -> Result<()> {
         "--ignore-unfixed",
         "--exit-code",
         "1",
+        "--ignorefile",
+        IGNORE,
     ])?;
     ok(&format!("no fixable {severity} findings"));
     step(&format!(
@@ -303,7 +339,7 @@ pub fn scan(args: &[String]) -> Result<()> {
         "--exit-code",
         "1",
         "--ignorefile",
-        ".config/trivyignore.yaml",
+        IGNORE,
     ])?;
     ok(&format!("no {severity} misconfigurations"));
     licenses()

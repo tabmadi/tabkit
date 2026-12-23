@@ -116,6 +116,7 @@ pub fn run(args: &[String]) -> Result<()> {
     if !Path::new(PRIVATE).is_file() {
         bail!("no signing key at {PRIVATE}. Run 'just secrets-cosign' once, at bootstrap");
     }
+    super::release::scan_image(image)?;
     let work = Work::new()?;
 
     step("decrypting the signing key");
