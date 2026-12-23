@@ -59,7 +59,13 @@ pkgs.writeShellApplication {
         printf 'header = "Authorization: token %s"\nheader = "Content-Type: application/json"\n' "$FORGE_TOKEN" |
           curl -fsS --config - "$@"
       }
-      have=$(forgejo "$api?limit=1000")
+      # The forge returns the labels in pages, and it can lower the page size, so this reads until a page is empty.
+      have='[]'
+      for ((page = 1; ; page++)); do
+        part=$(forgejo "$api?limit=50&page=$page")
+        [ "$(jq length <<<"$part")" -eq 0 ] && break
+        have=$(jq -c --argjson part "$part" '. + $part' <<<"$have")
+      done
       while IFS= read -r label; do
         name=$(jq -r .name <<<"$label")
         body=$(jq -c '{name, color, description: (.description // ""), exclusive: (.exclusive // false)}' <<<"$label")

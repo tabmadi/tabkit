@@ -107,6 +107,16 @@ impl Client {
         })
     }
 
+    /// Every item of a list, as one JSON array. The forge returns a list in pages.
+    fn list(&self, path: &str) -> Result<Value> {
+        let join = if path.contains('?') { '&' } else { '?' };
+        every_page(|page| {
+            let items = self.fetch("GET", &format!("{path}{join}limit=50&page={page}"), None)?;
+            Ok(items.as_array().cloned().unwrap_or_default())
+        })
+        .map(Value::Array)
+    }
+
     fn require(&self, method: &str, path: &str, body: Option<&str>, what: &str) -> Result<()> {
         let code = self.code(method, path, body)?;
         if !code.starts_with('2') {
@@ -114,6 +124,19 @@ impl Client {
         }
         Ok(())
     }
+}
+
+/// Reads pages from the first until one is empty. A forge can lower the page size, so a short page does not mean the last.
+fn every_page(mut page: impl FnMut(u32) -> Result<Vec<Value>>) -> Result<Vec<Value>> {
+    let mut all = Vec::new();
+    for number in 1.. {
+        let items = page(number)?;
+        if items.is_empty() {
+            break;
+        }
+        all.extend(items);
+    }
+    Ok(all)
 }
 
 fn yq_json(expression: &str, file: &str) -> Result<String> {
@@ -189,7 +212,7 @@ fn apply_teams(client: &Client, repo: &str) -> Result<()> {
     }
     let org = repo.split('/').next().unwrap_or_default();
     step(&format!("applying team access to {org}"));
-    let existing = client.fetch("GET", &format!("orgs/{org}/teams?limit=50"), None)?;
+    let existing = client.list(&format!("orgs/{org}/teams"))?;
     for line in yq_json(".teams[]", TEAMS)?
         .lines()
         .filter(|l| !l.trim().is_empty())
@@ -404,11 +427,7 @@ fn is_sprint(title: &str) -> bool {
 fn sprint_start(client: &Client, org: &str, repos: &[String], today: &str) -> Result<String> {
     let mut latest = String::new();
     for repo in repos {
-        let milestones = client.fetch(
-            "GET",
-            &format!("repos/{org}/{repo}/milestones?state=all&limit=50"),
-            None,
-        )?;
+        let milestones = client.list(&format!("repos/{org}/{repo}/milestones?state=all"))?;
         for name in milestones
             .as_array()
             .into_iter()
@@ -435,11 +454,7 @@ fn sprint_start(client: &Client, org: &str, repos: &[String], today: &str) -> Re
 
 /// Creates the sprint in one repository if it is missing.
 fn start_repo(client: &Client, base: &str, repo: &str, title: &str, due: &str) -> Result<()> {
-    let milestones = client.fetch(
-        "GET",
-        &format!("{base}/milestones?state=all&limit=50"),
-        None,
-    )?;
+    let milestones = client.list(&format!("{base}/milestones?state=all"))?;
     if !milestones
         .as_array()
         .is_some_and(|l| l.iter().any(|m| m["title"] == title))
@@ -471,7 +486,7 @@ pub fn sprint() -> Result<()> {
     }
     let client = Client::token(&url, &token)?;
     let today = date(&["+%F"])?;
-    let listed = client.fetch("GET", &format!("orgs/{org}/repos?limit=50"), None)?;
+    let listed = client.list(&format!("orgs/{org}/repos"))?;
     let repos: Vec<String> = listed
         .as_array()
         .into_iter()
@@ -500,6 +515,24 @@ pub fn sprint() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_every_page_until_an_empty_one() {
+        let pages = |sizes: &[usize]| {
+            let sizes = sizes.to_vec();
+            every_page(|n| {
+                Ok(vec![
+                    json!(n);
+                    sizes.get(n as usize - 1).copied().unwrap_or(0)
+                ])
+            })
+            .unwrap()
+            .len()
+        };
+        assert_eq!(pages(&[50, 50, 20]), 120);
+        assert_eq!(pages(&[30, 30]), 60, "a forge with a smaller page size");
+        assert_eq!(pages(&[]), 0);
+    }
 
     #[test]
     fn knows_a_sprint_title() {
