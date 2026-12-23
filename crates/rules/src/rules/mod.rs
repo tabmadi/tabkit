@@ -317,6 +317,10 @@ pub const RULES: &[(&str, &str)] = &[
         "A service writes an authorization tuple only from an activity",
     ),
     (
+        "go/one-module",
+        "A repository with a root go.mod holds no other go.mod",
+    ),
+    (
         "money/spec",
         "A monetary property of a spec is the shared money component",
     ),

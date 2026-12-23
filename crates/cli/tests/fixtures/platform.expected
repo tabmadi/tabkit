@@ -72,6 +72,7 @@ services/billing: service/contract: missing README.md
 services/billing: service/contract: missing justfile
 services/billing: service/contract: missing requirements.md
 services/billing: service/contract: no `service-isolation-billing` depguard rule in .config/golangci.yml. Nothing stops another service from importing it
+services/billing/go.mod: go/one-module: a second go.mod. The repository is one Go module
 services/billing/openapi.yaml: api/audience: is edge-exposed but every operation is x-audience: cluster
 services/billing/openapi.yaml: api/prefixes: resource `shared` is claimed by billing, orders. One flat /api namespace allows one service for each resource
 services/billing/openapi.yaml: api/prefixes: routes `shared` at the edge but its spec has no /shared path
@@ -103,4 +104,4 @@ services/orders/migrations/1_a.sql: sql/pii-tag: orders:t.email holds personal d
 services/orders/migrations/1_a.sql: sql/pii-tag: orders:t.note is tagged pii:bogus, which is not a class. Use one of: none, contact, name, identifier, government_id, financial, location, device, special_category, free_text
 services/orders/openapi.yaml: api/prefixes: routes `shared` at the edge but its spec has no /shared path
 services/orders/openapi.yaml:10: money/spec: `price` is a monetary property but is type: number, not $ref: Money
-✗ 105 findings in 42 files. `tabkit rules` explains each rule
+✗ 106 findings in 43 files. `tabkit rules` explains each rule

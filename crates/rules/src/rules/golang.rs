@@ -18,6 +18,7 @@ const CALL_ARGS: &str = "go/call-args";
 const ACTIVITY: &str = "go/activity-register";
 const DEPS: &str = "go/service-deps";
 const DUAL_WRITE: &str = "go/authz-dual-write";
+const ONE_MODULE: &str = "go/one-module";
 
 fn re(pattern: &str) -> Regex {
     Regex::new(pattern).expect("a built-in pattern compiles")
@@ -33,7 +34,24 @@ pub fn check(ctx: &Ctx<'_>) -> Result<Vec<Finding>> {
     out.extend(activity_register(ctx)?);
     out.extend(service_deps(ctx)?);
     out.extend(authz_dual_write(ctx)?);
+    out.extend(one_module(ctx));
     Ok(out)
+}
+
+/// A repository with a `go.mod` at its root holds no other `go.mod`, so it stays one Go module.
+fn one_module(ctx: &Ctx<'_>) -> Vec<Finding> {
+    if !ctx.cfg.enabled(ONE_MODULE) || !ctx.repo.files.iter().any(|f| f == "go.mod") {
+        return Vec::new();
+    }
+    ctx.repo
+        .files
+        .iter()
+        .filter(|f| f.ends_with("/go.mod"))
+        .map(|f| {
+            let message = "a second go.mod. The repository is one Go module".to_owned();
+            Finding::new(f, 0, ONE_MODULE, message)
+        })
+        .collect()
 }
 
 /// Parses Go source. tree-sitter recovers from a syntax error, and the compiler reports it.
