@@ -14,10 +14,10 @@ use tabkit_core::repo::Repo;
 const ID: &str = "gen/shared-components";
 const BEGIN: &str = "# >>> shared-components:";
 const END: &str = "# <<< shared-components";
-const SECTIONS: [&str; 2] = ["schemas", "responses"];
+const SECTIONS: [&str; 3] = ["schemas", "responses", "parameters"];
 
 static REF: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"#/components/(schemas|responses)/([A-Za-z0-9_.-]+)")
+    Regex::new(r"#/components/(schemas|responses|parameters)/([A-Za-z0-9_.-]+)")
         .expect("a built-in pattern compiles")
 });
 
@@ -51,6 +51,10 @@ pub fn run(repo: &Repo, cfg: &Config) -> Result<Vec<Output>> {
                 .filter(|c| keep.contains(&format!("{key}/{}", c.name)))
                 .map(|c| c.text.as_str())
                 .collect();
+            // A spec that reaches nothing of a section needs no region for it.
+            if block.is_empty() && !updated.contains(&begin) {
+                continue;
+            }
             updated = splice(&updated, &begin, &block.concat())
                 .with_context(|| format!("{path}: {key}"))?;
         }
@@ -211,6 +215,19 @@ mod tests {
         let keep = reachable(&sections, "$ref: '#/components/responses/NotFound'");
         assert!(keep.contains("schemas/Money"));
         assert!(!keep.contains("schemas/Unused"));
+    }
+
+    #[test]
+    fn a_parameter_is_reached_and_a_section_with_nothing_needs_no_region() {
+        let source = "parameters:\n  ApiVersion:\n    name: Api-Version\n    in: header\n";
+        let sections: BTreeMap<&str, Vec<Component>> = SECTIONS
+            .iter()
+            .map(|key| (*key, components(source, key)))
+            .collect();
+        let spec = "paths:\n  /a:\n    get:\n      parameters:\n        - $ref: \"#/components/parameters/ApiVersion\"\n";
+        let keep = reachable(&sections, spec);
+        assert!(keep.contains("parameters/ApiVersion"));
+        assert!(!keep.iter().any(|k| k.starts_with("schemas/")));
     }
 
     #[test]
