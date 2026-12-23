@@ -36,6 +36,7 @@ cite = "ADR-0111"
 
 | Rule | Path keys |
 | --- | --- |
+| `docs/security-standing` | `path` |
 | `workflow/thin` | `paths`, `exempt` |
 | `image/floating-tag` | `paths`, `exempt` |
 | `image/unpinned-action` | `paths` |

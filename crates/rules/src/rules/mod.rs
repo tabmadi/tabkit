@@ -17,6 +17,7 @@ mod prose;
 mod registers;
 mod requirement;
 mod services;
+mod standing;
 mod workaround;
 mod workflow;
 
@@ -141,6 +142,10 @@ pub const RULES: &[(&str, &str)] = &[
     (
         "docs/untracked-link",
         "No link points to a file that git does not track",
+    ),
+    (
+        "docs/security-standing",
+        "The security standing has the standard rows and columns, and an allowed value in every cell",
     ),
     (
         "docs/forbidden-link",
@@ -415,6 +420,7 @@ pub fn run(repo: &Repo, cfg: &Config) -> Result<Vec<Finding>> {
     found.extend(workflow::check(&ctx)?);
     found.extend(pins::check(&ctx)?);
     found.extend(registers::check(&ctx)?);
+    found.extend(standing::check(&ctx)?);
     found.extend(drift::check(&ctx)?);
     found.extend(frontend::check(&ctx)?);
     found.extend(platform::check(&ctx)?);

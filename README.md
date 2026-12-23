@@ -269,7 +269,7 @@ The `tabkit` binary is in the dev shell of every repo that imports the module.
 | `char` | The em dash, en dash, ellipsis, and curly quotes, in every text file |
 | `comment` | Block length, paragraphs, commented-out code, author lines, banners, uncited `TODO`s, and doc comments that restate the name |
 | `adr` | The header, the one-sentence Decides line, the index, references, Related, the section order, the ADR number register, and the adoption, deferral, and tool registers |
-| `docs` | Genre directories, the docs root, repeated filenames, single-file directories, links to untracked files, and documents that repeat the ADR set |
+| `docs` | Genre directories, the docs root, repeated filenames, single-file directories, untracked links, documents that repeat the ADR set, and the security standing |
 | `requirement` | In `requirements.md` and `docs/requirements/`: the prefix, the row form, the EARS keyword, and an ID that a test cites. The rules act only when a requirements file exists |
 | `annotation` | A `(CI: <task>)` annotation names a recipe in `justfile` |
 | `frontend` | Message catalogues agree, classes are direction-neutral, tokens meet WCAG contrast, and fixtures are typed against an SDK |

@@ -15,6 +15,9 @@ docs/adr/0002-deploy.md: adr/registry: docs/reference/adr-numbers.md gives ADR-0
 docs/adr/0002-deploy.md: adr/sections: the last section is not Rules
 docs/adr/README.md: adr/index: ADR-0000 has no row
 docs/adr/README.md: adr/index: ADR-0002 has no row
+docs/reference/security-standing.md: docs/security-standing: missing rows: [Outside assessment], unknown rows: []
+docs/reference/security-standing.md:10: docs/security-standing: V6 Authentication: Evidence names the ADR, test, or check that shows the status
+docs/reference/security-standing.md:10: docs/security-standing: V6 Authentication: a status that someone examined has a date, or `continuous`
 docs/reference/tool-register.md:7: adr/tool-register: Helm: `Pulumi` is recorded against it but appears nowhere in ADR 0002-deploy
 docs/reference/tool-register.md:7: adr/tool-register: Helm: a Tier 1 row has an empty Runner-up cell
-✗ 19 findings in 6 files. `tabkit rules` explains each rule
+✗ 22 findings in 7 files. `tabkit rules` explains each rule
