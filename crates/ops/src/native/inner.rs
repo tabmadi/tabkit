@@ -410,12 +410,43 @@ fn kratos_secrets(dir: &Path) -> Result<Vec<(String, String)>> {
         .collect())
 }
 
-/// The certificate of the edge, from the mkcert CA of the machine. mkcert creates the CA on first use.
+/// The certificate and key of the machine's mkcert CA, created on first use. Both local tiers issue from it,
+/// so a browser trusts both after one `mkcert -install`.
+pub fn local_ca() -> Result<(PathBuf, PathBuf)> {
+    let root = PathBuf::from(exec::output("mkcert", &["-CAROOT"])?.trim());
+    let (cert, key) = (root.join("rootCA.pem"), root.join("rootCA-key.pem"));
+    if !cert.is_file() || !key.is_file() {
+        // mkcert creates the CA before it issues the first certificate. The throwaway one goes with its folder.
+        let scratch = std::env::temp_dir().join(format!("tabkit-ca-{}", std::process::id()));
+        fs::create_dir_all(&scratch)?;
+        let (c, k) = (scratch.join("c.pem"), scratch.join("k.pem"));
+        let made = exec::output(
+            "mkcert",
+            &[
+                "-cert-file",
+                &c.display().to_string(),
+                "-key-file",
+                &k.display().to_string(),
+                "localhost",
+            ],
+        );
+        fs::remove_dir_all(&scratch)?;
+        made?;
+        eprintln!(
+            "  created the local CA in {}. Run `mkcert -install` once, so the browser trusts it",
+            root.display()
+        );
+    }
+    Ok((cert, key))
+}
+
+/// The certificate of the edge, from the mkcert CA of the machine.
 fn certificate(dir: &Path) -> Result<()> {
     let (cert, key) = (dir.join("tls.crt"), dir.join("tls.key"));
     if cert.is_file() && key.is_file() {
         return Ok(());
     }
+    local_ca()?;
     let (c, k) = (cert.display().to_string(), key.display().to_string());
     exec::output(
         "mkcert",
@@ -429,9 +460,6 @@ fn certificate(dir: &Path) -> Result<()> {
             "*.ops.dev.localtest.me",
         ],
     )?;
-    eprintln!(
-        "  the edge certificate comes from the mkcert CA. Run `mkcert -install` once, so the browser trusts it"
-    );
     Ok(())
 }
 

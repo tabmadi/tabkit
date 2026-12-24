@@ -39,58 +39,13 @@ fn forward(
     command.spawn().context("cannot run kubectl")
 }
 
-fn decode(cluster: &Cluster, namespace: &str, secret: &str, path: &str) -> Result<Vec<u8>> {
-    let encoded = cluster.kout(&[
-        "-n",
-        namespace,
-        "get",
-        "secret",
-        secret,
-        "-o",
-        &format!("jsonpath={{.data.{path}}}"),
-    ])?;
-    let mut child = Command::new("base64")
-        .arg("-d")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .context("cannot run base64")?;
-    child
-        .stdin
-        .take()
-        .context("no standard input")?
-        .write_all(encoded.as_bytes())?;
-    let out = child.wait_with_output()?;
-    if !out.status.success() {
-        bail!("cannot decode {secret}");
-    }
-    Ok(out.stdout)
-}
-
 pub fn dev_frontend() -> Result<()> {
-    let cluster = Cluster::local()?;
-    let cache = std::env::var("XDG_CACHE_HOME")
-        .ok()
-        .filter(|v| !v.is_empty())
-        .unwrap_or_else(|| format!("{}/.cache", std::env::var("HOME").unwrap_or_default()));
-    let dir = Path::new(&cache).join("platform-local");
-    let file = dir.join("local-ca.crt");
-    let mut command = Command::new("bun");
-    if cluster.kok(&["-n", &cluster.ns, "get", "secret", "local-ca-tls"]) {
-        fs::create_dir_all(&dir)?;
-        fs::write(
-            &file,
-            decode(&cluster, &cluster.ns, "local-ca-tls", r"ca\.crt")?,
-        )?;
-        command.env("NODE_EXTRA_CA_CERTS", &file);
-        detail(&format!("trusting the local CA from {}", file.display()));
-    } else {
-        warn(
-            "local-ca-tls not found. Check that cluster-up is running. TLS calls to the edge will fail",
-        );
-    }
-    let error = command
-        .args(["run", "next", "dev", "-H", "0.0.0.0"])
+    // The edge's certificate comes from the mkcert CA in both tiers, and Kratos answers on its native port.
+    let (ca, _) = super::inner::local_ca()?;
+    let error = Command::new("bun")
+        .env("NODE_EXTRA_CA_CERTS", &ca)
+        .env("KRATOS_PUBLIC_URL", "http://127.0.0.1:4433")
+        .args(["run", "next", "dev", "-H", "127.0.0.1"])
         .current_dir("apps/frontend")
         .exec();
     bail!("cannot run bun: {error}");

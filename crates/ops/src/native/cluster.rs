@@ -15,13 +15,14 @@ use super::{deploy, detail, exec, ok, step, warn};
 pub const REGISTRY: &str = "registry.localhost";
 const KIND_CONFIG: &str = "infra/local/kind.yaml";
 const MARKER: &str = "TABKIT_CLUSTER_ENV";
-const PRELUDE: [&str; 8] = [
+const PRELUDE: [&str; 9] = [
     "registry",
     "warm",
     "cluster",
     "cni",
     "coredns",
     "namespaces",
+    "localca",
     "edge",
     "glue",
 ];
@@ -221,6 +222,7 @@ impl Cluster {
             "cni" => self.stage_cni(),
             "coredns" => self.stage_coredns(),
             "namespaces" => self.stage_namespaces(),
+            "localca" => self.stage_localca(),
             "edge" => self.stage_edge(),
             "glue" => self.stage_glue(None),
             "identities" => exec::status("bash", &["scripts/identity-seed.sh"], &[]),
@@ -718,6 +720,32 @@ impl Cluster {
     }
 
     /// Points the edge at a process on the host. Without a target, it applies the shared glue for the frontend.
+    /// The machine's mkcert CA as the Secret that cert-manager's `local-ca` issuer signs with, per ADR-0600 of the platform.
+    fn stage_localca(&self) -> Result<()> {
+        let (cert, key) = super::inner::local_ca()?;
+        let secret = exec::output(
+            "kubectl",
+            &[
+                "create",
+                "secret",
+                "tls",
+                "local-ca-tls",
+                "-n",
+                &self.ns,
+                "--cert",
+                &cert.display().to_string(),
+                "--key",
+                &key.display().to_string(),
+                "--dry-run=client",
+                "-o",
+                "yaml",
+            ],
+        )?;
+        self.apply(None, &secret)?;
+        ok("local CA loaded from mkcert");
+        Ok(())
+    }
+
     pub fn stage_glue(&self, target: Option<(&str, &str)>) -> Result<()> {
         if !self.kok(&["get", "crd", "ingressroutes.traefik.io"]) {
             bail!("traefik.io CRDs are not registered. Start the cluster first");
