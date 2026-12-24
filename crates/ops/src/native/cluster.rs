@@ -122,7 +122,8 @@ fn detect_tier(base: &str) -> Option<&'static str> {
     pick_tier(&present, &running)
 }
 
-/// Starts this process again once with the proxy of the machine and the tier, so every child tool inherits them.
+/// Starts this process again once with the proxy of the machine. The marker carries the tier to the second process,
+/// and `TIER` carries it to the scripts that the second process runs. A `TIER` that a user set is overwritten here.
 fn reexec_with(tier: &str) -> Result<()> {
     if variable(MARKER).is_some() {
         return Ok(());
@@ -131,7 +132,7 @@ fn reexec_with(tier: &str) -> Result<()> {
         .args(std::env::args().skip(1))
         .envs(Egress::load().env())
         .env("TIER", tier)
-        .env(MARKER, "1")
+        .env(MARKER, tier)
         .exec();
     bail!("cannot start again: {error}");
 }
@@ -148,10 +149,10 @@ pub struct Cluster {
 }
 
 impl Cluster {
-    /// A command that takes the tier from the environment, and then from the cluster that is up.
+    /// A command that acts on the cluster that is up, per ADR-0600 of the platform: one tier serves at a time.
     pub fn detect() -> Result<Self> {
         let base = variable("CLUSTER").unwrap_or_else(|| "platform".to_string());
-        let tier = match variable("TIER") {
+        let tier = match variable(MARKER) {
             Some(tier) => tier,
             None => detect_tier(&base).unwrap_or("base").to_string(),
         };
@@ -1862,7 +1863,7 @@ fn endpoint_slice(name: &str, namespace: &str, port: &str, gateway: &str) -> Str
 pub fn run(args: &[String]) -> Result<()> {
     let verb = args.first().map_or("up", String::as_str);
     let mut rest = args.get(1..).unwrap_or_default();
-    let mut tier = variable("TIER");
+    let mut tier = None;
     if matches!(verb, "up" | "stop" | "down" | "heal" | "status")
         && let Some(first) = rest.first()
     {
@@ -1871,7 +1872,12 @@ pub fn run(args: &[String]) -> Result<()> {
         rest = &rest[1..];
     }
     require_tools(&["docker", "kind", "kubectl", "helm"])?;
-    let cluster = Cluster::with_tier(tier.as_deref().unwrap_or("base"))?;
+    // Only `up` creates a tier, so only `up` defaults to one. Every other verb acts on the tier that is up.
+    let cluster = match tier {
+        Some(tier) => Cluster::with_tier(&tier)?,
+        None if verb == "up" => Cluster::with_tier("base")?,
+        None => Cluster::detect()?,
+    };
     match verb {
         "up" => cluster.up(),
         "stop" => cluster.stop(),
@@ -1879,13 +1885,16 @@ pub fn run(args: &[String]) -> Result<()> {
         "heal" => cluster.heal(),
         "status" => cluster.status(),
         "add" => {
-            let name = rest
-                .first()
-                .context("usage: just cluster-add <service|app|chart>")?;
-            match Cluster::classify(name)? {
-                "chart" => deploy::platform_deploy(&cluster, name),
-                _ => deploy::service_deploy(&cluster, name, &mut Vec::new()),
+            if rest.is_empty() {
+                bail!("usage: just cluster-add <service|app|chart>...");
             }
+            for name in rest {
+                match Cluster::classify(name)? {
+                    "chart" => deploy::platform_deploy(&cluster, name)?,
+                    _ => deploy::service_deploy(&cluster, name, &mut Vec::new())?,
+                }
+            }
+            Ok(())
         }
         "remove" => cluster.remove(
             rest.first()

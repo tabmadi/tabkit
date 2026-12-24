@@ -66,7 +66,7 @@ detect_tier() {
   fi
 }
 
-# The tier a script acts on. The order: TIER in the environment, then TIER_FROM_ARGV=1 for cluster.sh, then the tier that is up, then base.
+# The tier a script acts on. The order: TIER from tabkit-ops, then TIER_FROM_ARGV=1 for cluster.sh, then the tier that is up, then base.
 # A hardcoded default fails with no clear error: every kubectl fails against a context that does not exist, and it looks like the platform is down.
 if [ -z "${TIER:-}" ] && [ -z "${TIER_FROM_ARGV:-}" ]; then
   TIER="$(detect_tier || true)"

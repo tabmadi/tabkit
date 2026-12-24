@@ -872,14 +872,11 @@ pub fn ci_preview(args: &[String]) -> Result<()> {
         bail!("PREVIEW_PR is not a pull request number: '{pr}'");
     }
     let wanted = format!("pr-{pr}");
-    if std::env::var("CLUSTER").ok().as_deref() != Some(wanted.as_str())
-        || std::env::var("TIER").ok().as_deref() != Some("full")
-    {
+    if std::env::var("CLUSTER").ok().as_deref() != Some(wanted.as_str()) {
         use std::os::unix::process::CommandExt as _;
         let error = Command::new(std::env::current_exe()?)
             .args(std::env::args().skip(1))
             .env("CLUSTER", &wanted)
-            .env("TIER", "full")
             .env_remove("TABKIT_CLUSTER_ENV")
             .exec();
         bail!("cannot start again: {error}");
