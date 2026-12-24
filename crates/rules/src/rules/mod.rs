@@ -240,6 +240,10 @@ pub const RULES: &[(&str, &str)] = &[
         "Each resource prefix of the API belongs to one service, and spec and routes agree",
     ),
     (
+        "api/version-header",
+        "Each operation on the edge declares the Api-Version header",
+    ),
+    (
         "edge/api-wildcard",
         "An edge rule lists its resources and has no bare wildcard after /api/",
     ),

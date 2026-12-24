@@ -103,5 +103,6 @@ services/orders/justfile: service/ports: the registry says 8080, and this file b
 services/orders/migrations/1_a.sql: sql/pii-tag: orders:t.email holds personal data by its name and has no pii: tag. Add one, or pii:none if it does not
 services/orders/migrations/1_a.sql: sql/pii-tag: orders:t.note is tagged pii:bogus, which is not a class. Use one of: none, contact, name, identifier, government_id, financial, location, device, special_category, free_text
 services/orders/openapi.yaml: api/prefixes: routes `shared` at the edge but its spec has no /shared path
+services/orders/openapi.yaml: api/version-header: `GET /orders` is on the edge and does not declare `#/components/parameters/ApiVersion`
 services/orders/openapi.yaml:10: money/spec: `price` is a monetary property but is type: number, not $ref: Money
-✗ 106 findings in 43 files. `tabkit rules` explains each rule
+✗ 107 findings in 43 files. `tabkit rules` explains each rule

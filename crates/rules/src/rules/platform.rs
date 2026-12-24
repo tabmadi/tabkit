@@ -17,6 +17,7 @@ const SEVERITY: &str = "alert/severity";
 const RUNBOOK: &str = "alert/runbook";
 const AUDIENCE: &str = "api/audience";
 const PREFIXES: &str = "api/prefixes";
+const VERSION: &str = "api/version-header";
 const WILDCARD: &str = "edge/api-wildcard";
 const AUTHORIZER: &str = "edge/authorizer";
 const NAMING: &str = "naming/resource";
@@ -346,11 +347,57 @@ fn operations(doc: &MarkedYaml<'_>) -> Vec<(String, String)> {
     out
 }
 
+/// Each operation on the edge that does not reference the version parameter, as `METHOD path`.
+fn unversioned(doc: &MarkedYaml<'_>, reference: &str) -> Vec<String> {
+    let default = get(doc, "info")
+        .map(|i| text(i, "x-audience"))
+        .filter(|a| !a.is_empty())
+        .unwrap_or_else(|| "cluster".to_owned());
+    let mut out = Vec::new();
+    let Some(paths) = get(doc, "paths") else {
+        return out;
+    };
+    for (path, methods) in yaml::pairs(paths) {
+        let path = yaml::text(path).unwrap_or_default();
+        for (method, operation) in yaml::pairs(methods) {
+            let method = yaml::text(method).unwrap_or_default();
+            if !METHODS.contains(&method.as_str()) {
+                continue;
+            }
+            let own = text(operation, "x-audience");
+            let audience = if own.is_empty() {
+                default.as_str()
+            } else {
+                own.as_str()
+            };
+            if audience == "cluster" {
+                continue;
+            }
+            let versioned = get(operation, "parameters").is_some_and(|p| {
+                yaml::items(p)
+                    .iter()
+                    .any(|item| text(item, "$ref") == reference)
+            });
+            if !versioned {
+                out.push(format!("{} {path}", method.to_uppercase()));
+            }
+        }
+    }
+    out
+}
+
 fn api(ctx: &Ctx<'_>) -> Result<Vec<Finding>> {
     let (audience_on, prefixes_on) = (ctx.cfg.enabled(AUDIENCE), ctx.cfg.enabled(PREFIXES));
-    if !audience_on && !prefixes_on {
+    let version_on = ctx.cfg.enabled(VERSION);
+    if !audience_on && !prefixes_on && !version_on {
         return Ok(Vec::new());
     }
+    let reference = one(
+        ctx,
+        VERSION,
+        "parameter",
+        "#/components/parameters/ApiVersion",
+    )?;
     let specs = ctx.paths(AUDIENCE, "specs", &["services/*/openapi.yaml"])?;
     let values = one(
         ctx,
@@ -374,6 +421,12 @@ fn api(ctx: &Ctx<'_>) -> Result<Vec<Finding>> {
         let Some(doc) = docs.first() else {
             continue;
         };
+        if version_on {
+            for op in unversioned(doc, &reference) {
+                let message = format!("`{op}` is on the edge and does not declare `{reference}`");
+                out.push(Finding::new(path, 0, VERSION, message));
+            }
+        }
         let ops = operations(doc);
         let route = routes(ctx, &values, service)?;
         if audience_on {

@@ -32,6 +32,7 @@ pub const OPT_IN: &[&str] = &[
     "sql/pii-tag",
     "api/audience",
     "api/prefixes",
+    "api/version-header",
     "go/call-args",
     "go/activity-register",
     "go/service-deps",
