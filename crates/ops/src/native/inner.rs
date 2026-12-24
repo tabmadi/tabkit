@@ -613,8 +613,15 @@ fn project(root: &Path, dir: &Path, ports: &BTreeMap<String, u16>) -> Result<Val
         },
     });
     for (service, port) in servers(ports) {
+        // As the init container does in the cluster, the migrations run before the server.
+        let dir = root.join("services").join(&service);
+        let command = if dir.join("migrations").is_dir() {
+            "just migrate && just server"
+        } else {
+            "just server"
+        };
         processes[format!("svc-{service}")] = json!({
-            "command": "just server",
+            "command": command,
             "working_dir": root.join("services").join(&service).display().to_string(),
             // Every pod binds its admin server on :9090. On one host, each service takes its port plus 1000.
             "environment": [format!("ADMIN_ADDR=127.0.0.1:{}", port + 1000)],
