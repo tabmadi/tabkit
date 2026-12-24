@@ -753,6 +753,67 @@ fn seed() -> Result<()> {
     Ok(())
 }
 
+/// The components whose native version must equal the vendored subchart's `appVersion`: binary, chart, subchart.
+const PINNED: &[(&str, &str, &str)] = &[
+    ("kratos", "infra/helm/platform/ory", "kratos"),
+    ("oathkeeper", "infra/helm/platform/ory", "oathkeeper"),
+    ("traefik", "infra/helm/platform/traefik", "traefik"),
+];
+
+/// The differences between the native versions, `name=version` words from the flake, and the subcharts.
+fn version_differences(native: &str, charts: &BTreeMap<String, String>) -> Vec<String> {
+    let native: BTreeMap<&str, &str> = native
+        .split_whitespace()
+        .filter_map(|w| w.split_once('='))
+        .collect();
+    PINNED
+        .iter()
+        .filter_map(|(name, chart, _)| {
+            let want = charts.get(*name).map_or("", |v| v.trim_start_matches('v'));
+            let have = native.get(name).copied().unwrap_or("");
+            (want != have)
+                .then(|| format!("{name}: the inner loop runs {have:?}, and {chart} pins {want:?}"))
+        })
+        .collect()
+}
+
+/// Checks that the inner loop runs the version of Kratos, Oathkeeper, and Traefik that the charts pin.
+fn versions() -> Result<()> {
+    let native = std::env::var("NATIVE_VERSIONS")
+        .context("NATIVE_VERSIONS is not set. The dev shell of the flake sets it")?;
+    let mut charts = BTreeMap::new();
+    for (name, chart, sub) in PINNED {
+        let archive = fs::read_dir(format!("{chart}/charts"))?
+            .filter_map(|e| e.ok().map(|e| e.path()))
+            .find(|p| {
+                p.file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| n.starts_with(&format!("{sub}-")) && n.ends_with(".tgz"))
+            })
+            .with_context(|| {
+                format!("no vendored {sub} chart in {chart}/charts. Run `just helm-vendor`")
+            })?;
+        let shown = exec::output("helm", &["show", "chart", &archive.display().to_string()])?;
+        let app = shown
+            .lines()
+            .find_map(|l| l.strip_prefix("appVersion:"))
+            .context("a subchart has no appVersion")?;
+        charts.insert(
+            (*name).to_string(),
+            app.trim().trim_matches('"').to_string(),
+        );
+    }
+    let wrong = version_differences(&native, &charts);
+    if !wrong.is_empty() {
+        bail!(
+            "{}\n  Bump the nixpkgs pin or the chart, so both run one version",
+            wrong.join("\n  ")
+        );
+    }
+    println!("✓ the inner loop runs the versions that the charts pin");
+    Ok(())
+}
+
 /// `tabkit-ops native <verb>`.
 pub fn run(args: &[String]) -> Result<()> {
     let dir = std::env::current_dir()?.join(DIR);
@@ -765,6 +826,7 @@ pub fn run(args: &[String]) -> Result<()> {
             Ok(())
         }
         Some("up") => up(mock),
+        Some("versions") => versions(),
         Some("start") => start(
             args.get(1)
                 .context("usage: tabkit-ops native start <process>")?,
@@ -806,7 +868,7 @@ pub fn run(args: &[String]) -> Result<()> {
             );
             Ok(())
         }
-        _ => bail!("usage: tabkit-ops native render|up|start|svc|mock|down|status|logs"),
+        _ => bail!("usage: tabkit-ops native render|up|start|svc|mock|down|status|logs|versions"),
     }
 }
 
@@ -970,6 +1032,24 @@ spec:
             { "name": "edge", "status": "Pending", "exit_code": 0 },
         ]);
         assert_eq!(failed(&list), ["postgres", "kratos"]);
+    }
+
+    #[test]
+    fn a_native_version_that_differs_from_its_chart_is_reported() {
+        let charts: BTreeMap<String, String> = [
+            ("kratos", "v26.2.0"),
+            ("oathkeeper", "v26.2.0"),
+            ("traefik", "v3.7.19"),
+        ]
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .into();
+        assert_eq!(
+            version_differences("kratos=26.2.0 oathkeeper=26.2.0 traefik=3.7.19", &charts),
+            Vec::<String>::new()
+        );
+        let wrong = version_differences("kratos=26.2.0 oathkeeper=26.2.0 traefik=3.8.0", &charts);
+        assert_eq!(wrong.len(), 1);
+        assert!(wrong[0].starts_with("traefik"), "{wrong:?}");
     }
 
     #[test]

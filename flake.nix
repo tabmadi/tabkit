@@ -285,6 +285,7 @@
               tabkit-labels = import ./nix/modules/labels.nix { inherit pkgs; };
               tabkit-ruleset = import ./nix/modules/ruleset.nix { inherit pkgs; };
               tabkit-api-docs = import ./nix/modules/api-docs.nix { inherit pkgs; };
+              prism = import ./nix/modules/prism { inherit pkgs; };
             };
           };
       }

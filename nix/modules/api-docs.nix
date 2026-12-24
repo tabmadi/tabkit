@@ -1,16 +1,15 @@
-# `tabkit-api-docs` shows an OpenAPI document in a local Scalar page, per ADR-1500. It is a lazy tool like every other,
-# so nobody fetches Scalar before the first call. The page is outside every app: no bundle, no route, and no login.
+# `tabkit-api-docs` shows an OpenAPI document in a local RapiDoc page, per ADR-1500. It is a lazy tool like every other,
+# so nobody fetches RapiDoc before the first call. The page is outside every app: no bundle, no route, and no login.
 { pkgs }:
 let
-  # Scalar's standalone build, pinned by version and hash. MIT.
-  scalar = pkgs.fetchurl {
-    url = "https://cdn.jsdelivr.net/npm/@scalar/api-reference@1.89.0/dist/browser/standalone.js";
-    hash = "sha256-Ai3OecS0N3GsPMHi4ljGxiZ+q2g6qgA2npo1iqe6Hs0=";
+  # RapiDoc's one file, pinned by version and hash. MIT, with no dependencies. The same viewer as a project's public page.
+  rapidoc = pkgs.fetchurl {
+    url = "https://cdn.jsdelivr.net/npm/rapidoc@15.3.0/dist/rapidoc-min.js";
+    hash = "sha256-iDuBphalyzLLWSVFBQwo1ireDGemDf315vZ7sJmaAQg=";
   };
 
-  # The AI agent of Scalar is on by default on localhost, and it uploads the document on the first message. So it is
-  # off, and so are the links that open the document in an AI tool. The policy lets the page reach only its own
-  # server, so no setting that Scalar adds later can send the document anywhere.
+  # Read-only, like the public page: no request console and no search. The policy lets the page reach only its own
+  # server, so the document stays on the machine.
   page = pkgs.writeText "index.html" ''
     <!doctype html>
     <html lang="en">
@@ -18,21 +17,13 @@ let
         <meta charset="utf-8">
         <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'">
         <title>API reference</title>
+        <script type="module" src="./rapidoc-min.js"></script>
       </head>
       <body>
-        <div id="app"></div>
-        <script src="./standalone.js"></script>
-        <script src="./config.js"></script>
+        <rapi-doc spec-url="./openapi.json" render-style="read" show-header="false" allow-try="false" allow-search="false"
+          allow-advanced-search="false" allow-authentication="false" allow-server-selection="false"></rapi-doc>
       </body>
     </html>
-  '';
-  config = pkgs.writeText "config.js" ''
-    Scalar.createApiReference("#app", {
-      url: "./openapi.json",
-      agent: { disabled: true },
-      hideOpenInAiLinks: true,
-      telemetry: false,
-    });
   '';
 in
 pkgs.writeShellApplication {
@@ -58,9 +49,8 @@ pkgs.writeShellApplication {
         ;;
       *) cp "$1" "$dir/openapi.json" ;;
     esac
-    cp ${scalar} "$dir/standalone.js"
+    cp ${rapidoc} "$dir/rapidoc-min.js"
     cp ${page} "$dir/index.html"
-    cp ${config} "$dir/config.js"
     port=''${API_DOCS_PORT:-7070}
     url="http://127.0.0.1:$port/"
     darkhttpd "$dir" --addr 127.0.0.1 --port "$port" --no-listing > /dev/null &
