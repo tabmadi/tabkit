@@ -10,8 +10,7 @@ use std::time::Duration;
 use anyhow::{Context, Result, bail};
 
 use super::egress::Egress;
-use super::files::TempDir;
-use super::{deploy, detail, exec, ok, secrets, step, warn};
+use super::{deploy, detail, exec, ok, step, warn};
 
 pub const REGISTRY: &str = "registry.localhost";
 const KIND_CONFIG: &str = "infra/local/kind.yaml";
@@ -26,16 +25,7 @@ const PRELUDE: [&str; 8] = [
     "edge",
     "glue",
 ];
-const STAGES_BASE: [&str; 7] = [
-    "postgres",
-    "certs",
-    "priority",
-    "middlewares",
-    "secrets",
-    "ory",
-    "identities",
-];
-const STAGES_FULL: [&str; 7] = [
+const STAGES: [&str; 7] = [
     "kyverno",
     "sopskey",
     "images",
@@ -43,16 +33,6 @@ const STAGES_FULL: [&str; 7] = [
     "rootapp",
     "populatezot",
     "identities",
-];
-
-/// The platform charts that the base tier installs. The image allow-list reads this set.
-pub const BASE_CHARTS: [&str; 6] = [
-    "cert-manager",
-    "cilium",
-    "namespaces",
-    "ory",
-    "resource-governance",
-    "traefik",
 ];
 
 fn variable(name: &str) -> Option<String> {
@@ -63,21 +43,6 @@ pub fn sleep(seconds: u64) {
     std::thread::sleep(Duration::from_secs(seconds));
 }
 
-fn valid_tier(tier: &str) -> Result<()> {
-    if tier != "base" && tier != "full" {
-        bail!("'{tier}' is not a tier. Use \"base\" or \"full\"");
-    }
-    Ok(())
-}
-
-fn tier_name(base: &str, tier: &str) -> String {
-    if tier == "full" {
-        format!("{base}-full")
-    } else {
-        base.to_string()
-    }
-}
-
 fn clusters() -> Vec<String> {
     exec::lossy("kind", &["get", "clusters"])
         .unwrap_or_default()
@@ -86,53 +51,15 @@ fn clusters() -> Vec<String> {
         .collect()
 }
 
-fn node_running(name: &str) -> bool {
-    exec::lossy(
-        "docker",
-        &[
-            "inspect",
-            "-f",
-            "{{.State.Running}}",
-            &format!("{name}-control-plane"),
-        ],
-    )
-    .is_some_and(|o| o.trim() == "true")
-}
-
-/// The tier that is up. A running tier wins over a created one, and an unclear answer is `None`.
-fn pick_tier(present: &[&'static str], running: &[&'static str]) -> Option<&'static str> {
-    match (running, present) {
-        ([one], _) | ([], [one]) => Some(one),
-        _ => None,
-    }
-}
-
-fn detect_tier(base: &str) -> Option<&'static str> {
-    let names = clusters();
-    let (mut present, mut running) = (Vec::new(), Vec::new());
-    for tier in ["base", "full"] {
-        let name = tier_name(base, tier);
-        if names.contains(&name) {
-            present.push(tier);
-            if node_running(&name) {
-                running.push(tier);
-            }
-        }
-    }
-    pick_tier(&present, &running)
-}
-
-/// Starts this process again once with the proxy of the machine. The marker carries the tier to the second process,
-/// and `TIER` carries it to the scripts that the second process runs. A `TIER` that a user set is overwritten here.
-fn reexec_with(tier: &str) -> Result<()> {
+/// Starts this process again once with the proxy of the machine, so every child tool inherits it.
+fn reexec_with_proxy() -> Result<()> {
     if variable(MARKER).is_some() {
         return Ok(());
     }
     let error = Command::new(std::env::current_exe()?)
         .args(std::env::args().skip(1))
         .envs(Egress::load().env())
-        .env("TIER", tier)
-        .env(MARKER, tier)
+        .env(MARKER, "1")
         .exec();
     bail!("cannot start again: {error}");
 }
@@ -141,7 +68,6 @@ fn reexec_with(tier: &str) -> Result<()> {
 #[derive(Clone)]
 pub struct Cluster {
     pub base: String,
-    pub tier: String,
     pub ns: String,
     pub domain: String,
     force: Vec<String>,
@@ -149,22 +75,11 @@ pub struct Cluster {
 }
 
 impl Cluster {
-    /// A command that acts on the cluster that is up, per ADR-0600 of the platform: one tier serves at a time.
-    pub fn detect() -> Result<Self> {
-        let base = variable("CLUSTER").unwrap_or_else(|| "platform".to_string());
-        let tier = match variable(MARKER) {
-            Some(tier) => tier,
-            None => detect_tier(&base).unwrap_or("base").to_string(),
-        };
-        Self::with_tier(&tier)
-    }
-
-    pub fn with_tier(tier: &str) -> Result<Self> {
-        valid_tier(tier)?;
-        reexec_with(tier)?;
+    /// The one local cluster, per ADR-0600 of the platform. `CLUSTER` names another one, such as a CI preview.
+    pub fn local() -> Result<Self> {
+        reexec_with_proxy()?;
         Ok(Self {
             base: variable("CLUSTER").unwrap_or_else(|| "platform".to_string()),
-            tier: tier.to_string(),
             ns: variable("NS").unwrap_or_else(|| "platform".to_string()),
             domain: variable("DOMAIN").unwrap_or_else(|| "dev.localtest.me".to_string()),
             force: variable("FORCE")
@@ -177,27 +92,15 @@ impl Cluster {
     }
 
     pub fn name(&self) -> String {
-        tier_name(&self.base, &self.tier)
-    }
-
-    fn name_of(&self, tier: &str) -> String {
-        tier_name(&self.base, tier)
+        self.base.clone()
     }
 
     pub fn ctx(&self) -> String {
         format!("kind-{}", self.name())
     }
 
-    fn other_tier(&self) -> &'static str {
-        if self.tier == "full" { "base" } else { "full" }
-    }
-
     pub fn up_hint(&self) -> &'static str {
-        if self.tier == "full" {
-            "just cluster-up full"
-        } else {
-            "just cluster-up"
-        }
+        "just cluster-up"
     }
 
     fn forced(&self, stage: &str) -> bool {
@@ -284,15 +187,6 @@ impl Cluster {
         .find(|name| self.kok(&["-n", "argocd", "get", "application.argoproj.io", name]))
     }
 
-    fn other_hint(&self, verb: &str) {
-        let other = self.other_tier();
-        if self.exists(&self.name_of(other)) {
-            detail(&format!(
-                "the {other} tier is up. To use it, run 'just cluster:{verb} -- {other}'"
-            ));
-        }
-    }
-
     /// A node under disk or memory pressure evicts pods, so nothing converges until the pressure ends.
     pub fn fail_on_pressure(&self) -> Result<()> {
         let conditions = r#"jsonpath={range .items[*]}{.metadata.name}{range .status.conditions[?(@.status=="True")]} {.type}{end}{"\n"}{end}"#;
@@ -322,19 +216,13 @@ impl Cluster {
     fn run_stage(&self, stage: &str) -> Result<()> {
         match stage {
             "registry" => self.stage_registry(),
-            "warm" => self.stage_warm(),
+            "warm" => Self::stage_warm(),
             "cluster" => self.stage_cluster(),
             "cni" => self.stage_cni(),
             "coredns" => self.stage_coredns(),
             "namespaces" => self.stage_namespaces(),
             "edge" => self.stage_edge(),
             "glue" => self.stage_glue(None),
-            "postgres" => self.stage_postgres(),
-            "certs" => self.stage_certs(),
-            "priority" => self.stage_priority(),
-            "middlewares" => self.stage_middlewares(),
-            "secrets" => self.stage_secrets(),
-            "ory" => self.stage_ory(),
             "identities" => exec::status("bash", &["scripts/identity-seed.sh"], &[]),
             "kyverno" => self.stage_kyverno(),
             "sopskey" => self.stage_sopskey(),
@@ -389,10 +277,7 @@ impl Cluster {
         loop {
             let held = Self::registry_job();
             let other_job = !held.is_empty() && held != Self::ci_job();
-            if !other_job
-                && !self.exists(&self.name_of("base"))
-                && !self.exists(&self.name_of("full"))
-            {
+            if !other_job && !self.exists(&self.name()) {
                 return Ok(());
             }
             if waited >= 3600 {
@@ -565,17 +450,16 @@ impl Cluster {
         Ok(())
     }
 
-    fn stage_warm(&self) -> Result<()> {
+    fn stage_warm() -> Result<()> {
         const REFS: &str = "infra/local/image-refs.txt";
         let text = fs::read_to_string(REFS)
             .with_context(|| format!("{REFS} is missing. Run 'just gen-image-allowlist'"))?;
-        let tier = variable("WARM_TIER").unwrap_or_else(|| self.tier.clone());
-        let wanted = warm_list(&text, &tier);
+        let wanted = warm_list(&text);
         if wanted.is_empty() {
-            bail!("{REFS} names no image for the {tier} tier. Run 'just gen-image-allowlist'");
+            bail!("{REFS} names no local image. Run 'just gen-image-allowlist'");
         }
         step(&format!(
-            "warming the registry with {} third-party image(s) for the {tier} tier",
+            "warming the registry with {} third-party image(s)",
             wanted.len()
         ));
         let (mut warmed, mut fetched, mut missed, mut missed_paths) =
@@ -613,13 +497,6 @@ impl Cluster {
 
     fn stage_cluster(&self) -> Result<()> {
         let name = self.name();
-        let other = self.name_of(self.other_tier());
-        if self.exists(&other) && node_running(&other) {
-            let stop = if self.tier == "full" { "base" } else { "full" };
-            bail!(
-                "cluster '{other}' is running and holds the edge ports 8080 and 8443.\n  Run one tier at a time:\n    just cluster-stop {stop}"
-            );
-        }
         if self.exists(&name) {
             let nodes = exec::output("kind", &["get", "nodes", "--name", &name])?;
             let nodes: Vec<&str> = nodes.lines().collect();
@@ -871,169 +748,6 @@ impl Cluster {
         Ok(())
     }
 
-    fn stage_postgres(&self) -> Result<()> {
-        step("applying the postgres dependency stand-in, which is Kratos's store");
-        self.kq(&[
-            "apply",
-            "-f",
-            "infra/local/deps.yaml",
-            "-l",
-            "local.platform/component=postgres",
-        ])?;
-        self.k(&[
-            "-n",
-            &self.ns,
-            "rollout",
-            "status",
-            "deploy/postgres",
-            "--timeout=180s",
-        ])
-    }
-
-    fn stage_certs(&self) -> Result<()> {
-        step("installing cert-manager and the self-signed wildcard issuer");
-        const CHART: &str = "infra/helm/platform/cert-manager";
-        chart_deps(CHART)?;
-        let common = [
-            "upgrade",
-            "--install",
-            "cert-manager",
-            CHART,
-            "-n",
-            &self.ns,
-            "--create-namespace",
-            "--timeout",
-            "5m",
-            "--wait",
-            "-f",
-            "infra/gitops/platform/local/values.yaml",
-        ];
-        let mut first = common.to_vec();
-        first.extend(["--set", "issuers.enabled=false"]);
-        self.h(&first)?;
-        self.k(&[
-            "-n",
-            &self.ns,
-            "rollout",
-            "status",
-            "deploy/cert-manager-webhook",
-            "--timeout=180s",
-        ])?;
-        for attempt in 1..=3 {
-            if self.h(&common).is_ok() {
-                break;
-            }
-            if attempt == 3 {
-                bail!("cert-manager did not install after 3 attempts");
-            }
-            detail("waiting for the cert-manager webhook, then retrying");
-            let _ = self.k(&[
-                "-n",
-                &self.ns,
-                "rollout",
-                "status",
-                "deploy/cert-manager-webhook",
-                "--timeout=180s",
-            ]);
-        }
-        self.k(&[
-            "-n",
-            &self.ns,
-            "wait",
-            "--for=condition=Ready",
-            "certificate/wildcard",
-            "--timeout=120s",
-        ])
-    }
-
-    fn stage_priority(&self) -> Result<()> {
-        step("applying the priority classes services are scheduled by");
-        let rendered = self.hout(&[
-            "template",
-            "resource-governance",
-            "infra/helm/platform/resource-governance",
-            "-f",
-            "infra/gitops/platform/local/values.yaml",
-        ])?;
-        let work = TempDir::new("priority")?;
-        let file = work.0.join("rendered.yaml");
-        fs::write(&file, rendered)?;
-        let only = exec::output(
-            "yq",
-            &[
-                r#"select(.kind == "PriorityClass")"#,
-                &file.to_string_lossy(),
-            ],
-        )?;
-        self.apply(None, &only)
-    }
-
-    fn stage_middlewares(&self) -> Result<()> {
-        step("applying the edge middlewares");
-        self.kq(&[
-            "apply",
-            "-n",
-            &self.ns,
-            "-f",
-            "infra/gateway/middlewares.yaml",
-        ])
-    }
-
-    fn stage_secrets(&self) -> Result<()> {
-        secrets::rotate_local(&[])?;
-        step("materialising kratos-secrets from the committed local SOPS bundle");
-        let plain = exec::output_env(
-            "sops",
-            &[
-                "-d",
-                "infra/gitops/platform/local/secrets/platform.enc.yaml",
-            ],
-            &[("SOPS_AGE_KEY_FILE", "infra/gitops/platform/local/age.key")],
-        )?;
-        let work = TempDir::new("kratos")?;
-        use std::os::unix::fs::PermissionsExt as _;
-        fs::set_permissions(&work.0, fs::Permissions::from_mode(0o700))?;
-        let file = work.0.join("plain.yaml");
-        fs::write(&file, plain)?;
-        let raw = exec::output(
-            "yq",
-            &[
-                "-o=json",
-                r#".spec.secretTemplates[] | select(.name == "kratos-secrets") | .stringData"#,
-                &file.to_string_lossy(),
-            ],
-        )?;
-        if raw.trim().is_empty() {
-            bail!("kratos-secrets not found in the local SOPS bundle");
-        }
-        let data: serde_json::Value = serde_json::from_str(&raw).context("a bad kratos secret")?;
-        let field = |key: &str| data[key].as_str().unwrap_or("null").to_string();
-        let dsn = format!(
-            "postgres://dev:dev@postgres.{}.svc.cluster.local:5432/kratos?sslmode=disable",
-            self.ns
-        );
-        // The literals go through a generated manifest on standard input, so no secret reaches the process list.
-        let manifest = serde_json::json!({
-            "apiVersion": "v1", "kind": "Secret", "metadata": { "name": "kratos-secrets", "namespace": self.ns },
-            "type": "Opaque",
-            "stringData": { "secretsDefault": field("secretsDefault"), "secretsCookie": field("secretsCookie"), "secretsCipher": field("secretsCipher"), "smtpConnectionURI": field("smtpConnectionURI"), "dsn": dsn }
-        });
-        self.apply(None, &manifest.to_string())
-    }
-
-    fn stage_ory(&self) -> Result<()> {
-        step("installing kratos and oathkeeper");
-        const CHART: &str = "infra/helm/platform/ory";
-        chart_deps(CHART)?;
-        self.h(&[
-            "upgrade", "--install", "ory", CHART, "-n", &self.ns, "--create-namespace", "--timeout", "8m", "--wait",
-            "-f", "infra/auth/kratos/values.yaml", "-f", "infra/auth/oathkeeper/values.yaml", "-f", "infra/gitops/platform/local/values.yaml",
-            "--set", "firstOperator.enabled=false",
-            "--set-file", r"kratos.kratos.identitySchemas.user\.v1\.json=infra/auth/kratos/identity-schemas/user.v1.json",
-            "--set-file", "oathkeeper.oathkeeper.accessRules=infra/auth/oathkeeper/access-rules.json",
-        ])
-    }
-
     fn stage_sopskey(&self) -> Result<()> {
         step("planting sops-age-key, the local throwaway key");
         let manifest = self.kout(&[
@@ -1143,30 +857,15 @@ impl Cluster {
 
     fn epilogue(&self) {
         let (domain, login) = (&self.domain, login_hint());
-        if self.tier == "base" {
-            println!(
-                "\n✓ cluster-up base: real edge, real identity, Postgres.\n\n  Nothing else is running. Add what you need:\n    cd services/<svc> && just server    native, pulls its own deps in\n    just cluster-add <svc>           in-cluster, from the working tree\n    just mock-start                     /api from the committed OpenAPI\n\n  Open:       https://{domain}:8443/\n  Log in:     {login}\n  Teardown:   just cluster-stop to keep the cache, or cluster-down to delete\n\n  Data does not persist here, and no workflow runs without dep-temporal. Check\n  persistence, Temporal behaviour, and authorization decisions on the full tier."
-            );
-        } else {
-            println!(
-                "\n✓ cluster-up full: ArgoCD deploys from master.\n  Product:      https://{domain}:8443/api/<resource>/\n  Log in:       https://{domain}:8443/auth/login as {login}\n  Ops tier:     https://<name>.ops.{domain}:8443/ for argocd, grafana, hubble,\n                temporal, seaweedfs, admin, headlamp, and pgweb, per ADR-0306\n  Frontend:     run it natively on :3000. The edge glue routes /auth and the\n                landing page to the host.\n  Diagnose:     just cluster-status\n  Break-glass:  just ops-forward <ui> with your kubeconfig, see docs/guide/break-glass.md\n  Teardown:     just cluster-stop to keep the cache, or cluster-down to delete"
-            );
-        }
+        println!(
+            "\n✓ cluster-up: Argo CD deploys from master.\n  Product:      https://{domain}:8443/api/<resource>/\n  Log in:       https://{domain}:8443/auth/login as {login}\n  Ops tier:     https://<name>.ops.{domain}:8443/ for argocd, grafana, hubble,\n                temporal, seaweedfs, admin, headlamp, and pgweb, per ADR-0306\n  Frontend:     the chart, or `just dev-frontend` on :3000 behind the edge glue.\n  Diagnose:     just cluster-status\n  Break-glass:  just ops-forward <ui> with your kubeconfig, see docs/guide/break-glass.md\n  Teardown:     just cluster-stop to keep the cache, or cluster-down to delete"
+        );
     }
 
     pub fn up(&self) -> Result<()> {
-        step(&format!(
-            "bringing up the {} tier as cluster '{}'",
-            self.tier,
-            self.name()
-        ));
+        step(&format!("bringing up the cluster '{}'", self.name()));
         preflight_disk()?;
-        let stages: &[&str] = if self.tier == "full" {
-            &STAGES_FULL
-        } else {
-            &STAGES_BASE
-        };
-        for stage in PRELUDE.iter().chain(stages) {
+        for stage in PRELUDE.iter().chain(&STAGES) {
             self.run_stage(stage)?;
             self.fail_on_pressure()?;
         }
@@ -1181,7 +880,6 @@ impl Cluster {
         let name = self.name();
         if !self.exists(&name) {
             ok(&format!("cluster '{name}' does not exist. Nothing to stop"));
-            self.other_hint("stop");
             return Ok(());
         }
         let nodes = exec::output("kind", &["get", "nodes", "--name", &name])?;
@@ -1206,7 +904,6 @@ impl Cluster {
             ok(&format!(
                 "cluster '{name}' does not exist. Nothing to delete"
             ));
-            self.other_hint("down");
             return Ok(());
         }
         if !Self::ci_owned(&name) {
@@ -1226,7 +923,6 @@ impl Cluster {
     fn heal(&self) -> Result<()> {
         let name = self.name();
         if !exec::succeeds("docker", &["inspect", &format!("{name}-control-plane")]) {
-            self.other_hint("heal");
             bail!("cluster '{name}' does not exist. Nothing to heal");
         }
         step(&format!("restarting the nodes of '{name}'"));
@@ -1266,8 +962,7 @@ impl Cluster {
             .is_err()
         {
             bail!(
-                "CoreDNS is still not Ready. The Cilium datapath has a fault that a\n  restart does not clear. Recreate the cluster: just cluster-down {} && {}",
-                self.tier,
+                "CoreDNS is still not Ready. The Cilium datapath has a fault that a\n  restart does not clear. Recreate the cluster: just cluster-down && {}",
                 self.up_hint()
             );
         }
@@ -1278,21 +973,16 @@ impl Cluster {
 
     fn status(&self) -> Result<()> {
         let name = self.name();
-        step(&format!(
-            "tier {}, cluster '{name}', context {}",
-            self.tier,
-            self.ctx()
-        ));
+        step(&format!("cluster '{name}', context {}", self.ctx()));
         if !self.exists(&name) {
             warn(&format!("not created. Run '{}'", self.up_hint()));
-            self.other_hint("status");
             return Ok(());
         }
         let state = exec::output("docker", &["inspect", "-f", "{{.State.Status}}", REGISTRY])
             .map_or_else(|_| "absent".to_string(), |o| o.trim().to_string());
         detail(&format!("registry {REGISTRY}:5000: {state}"));
         self.k(&["get", "nodes"])?;
-        // The namespaces chart creates `argocd` on every tier, so only the CRD shows that Argo CD runs.
+        // The namespaces chart creates `argocd`, so only the CRD shows that Argo CD runs.
         if self.kok(&["get", "crd", "applications.argoproj.io"]) {
             self.k(&["-n", "argocd", "get", "applications.argoproj.io", "-o", "custom-columns=APP:.metadata.name,SYNC:.status.sync.status,HEALTH:.status.health.status"])?;
         } else {
@@ -1532,13 +1222,13 @@ pub fn pipe_in(program: &str, args: &[&str], input: &str) -> Result<()> {
     Ok(())
 }
 
-fn warm_list(text: &str, tier: &str) -> Vec<String> {
+/// The images that the local cluster pulls: the `local` lines of the image list.
+fn warm_list(text: &str) -> Vec<String> {
     text.lines()
-        .filter(|l| !l.starts_with('#') && !l.trim().is_empty())
         .filter_map(|l| {
             let mut words = l.split_whitespace();
-            let (first, image) = (words.next()?, words.next()?);
-            (first == "base" || (first == "full" && tier == "full")).then(|| image.to_string())
+            let (class, image) = (words.next()?, words.next()?);
+            (class == "local").then(|| image.to_string())
         })
         .collect()
 }
@@ -1862,22 +1552,9 @@ fn endpoint_slice(name: &str, namespace: &str, port: &str, gateway: &str) -> Str
 /// `tabkit-ops cluster <verb> [args]`.
 pub fn run(args: &[String]) -> Result<()> {
     let verb = args.first().map_or("up", String::as_str);
-    let mut rest = args.get(1..).unwrap_or_default();
-    let mut tier = None;
-    if matches!(verb, "up" | "stop" | "down" | "heal" | "status")
-        && let Some(first) = rest.first()
-    {
-        valid_tier(first)?;
-        tier = Some(first.clone());
-        rest = &rest[1..];
-    }
+    let rest = args.get(1..).unwrap_or_default();
     require_tools(&["docker", "kind", "kubectl", "helm"])?;
-    // Only `up` creates a tier, so only `up` defaults to one. Every other verb acts on the tier that is up.
-    let cluster = match tier {
-        Some(tier) => Cluster::with_tier(&tier)?,
-        None if verb == "up" => Cluster::with_tier("base")?,
-        None => Cluster::detect()?,
-    };
+    let cluster = Cluster::local()?;
     match verb {
         "up" => cluster.up(),
         "stop" => cluster.stop(),
@@ -1968,21 +1645,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_full_tier_has_its_own_name() {
-        assert_eq!(tier_name("platform", "full"), "platform-full");
-        assert_eq!(tier_name("platform", "base"), "platform");
-    }
-
-    #[test]
-    fn a_running_tier_wins_and_an_unclear_answer_is_none() {
-        assert_eq!(pick_tier(&["base", "full"], &["full"]), Some("full"));
-        assert_eq!(pick_tier(&["base"], &[]), Some("base"));
-        assert_eq!(pick_tier(&["base", "full"], &[]), None);
-        assert_eq!(pick_tier(&["base", "full"], &["base", "full"]), None);
-        assert_eq!(pick_tier(&[], &[]), None);
-    }
-
-    #[test]
     fn splits_each_shape_of_reference() {
         assert_eq!(
             ImageRef::parse("postgres:19-alpine"),
@@ -2009,10 +1671,9 @@ mod tests {
     }
 
     #[test]
-    fn the_base_tier_warms_only_its_images() {
-        let text = "# header\n\nbase a:1\nfull b:1\ndeployed c:1\n";
-        assert_eq!(warm_list(text, "base"), vec!["a:1"]);
-        assert_eq!(warm_list(text, "full"), vec!["a:1", "b:1"]);
+    fn the_cluster_warms_only_the_local_images() {
+        let text = "# header\n\nlocal a:1\nlocal b:1\ndeployed c:1\n";
+        assert_eq!(warm_list(text), vec!["a:1", "b:1"]);
     }
 
     #[test]
@@ -2024,16 +1685,10 @@ mod tests {
     }
 
     #[test]
-    fn the_stages_name_the_base_charts() {
-        assert!(PRELUDE.contains(&"edge") && STAGES_BASE.contains(&"ory"));
-        assert_eq!(BASE_CHARTS.len(), 6);
-    }
-
-    #[test]
     fn a_mirror_site_syncs_each_host_from_the_mirror() {
         let config = "storage:\n  dedupe: false\nhttp:\n  port: \"5000\"\nextensions:\n  sync:\n    enable: true\n    registries:\n      - urls: [\"https://quay.io\"]\n";
         let refs =
-            "# a comment\nbase alpine/k8s:1.37.2\nfull quay.io/cilium/cilium:v1.19.0@sha256:aa\n";
+            "# a comment\nlocal alpine/k8s:1.37.2\nlocal quay.io/cilium/cilium:v1.19.0@sha256:aa\n";
         let out: serde_json::Value =
             serde_json::from_str(&mirrored_zot_config(config, refs, "10.0.10.1:5000").unwrap())
                 .unwrap();
@@ -2060,7 +1715,7 @@ mod tests {
     #[test]
     fn strict_mode_syncs_only_the_listed_repositories() {
         let config = "extensions:\n  sync:\n    registries:\n      - urls: [\"https://registry-1.docker.io\", \"https://mirror.gcr.io\"]\n        content:\n          - prefix: \"*/*/**\"\n      - urls: [\"https://quay.io\"]\n        content:\n          - prefix: \"*/*/**\"\n      - urls: [\"https://ghcr.io\"]\n        content:\n          - prefix: \"*/*/**\"\n";
-        let refs = "# header\nbase traefik:v3\nfull foxcpp/maddy:0.9\nfull quay.io/cilium/cilium:v1@sha256:aa\n";
+        let refs = "# header\nlocal traefik:v3\nlocal foxcpp/maddy:0.9\nlocal quay.io/cilium/cilium:v1@sha256:aa\n";
         let out: serde_json::Value =
             serde_json::from_str(&strict_zot_config(config, refs).unwrap()).unwrap();
         let registries = out["extensions"]["sync"]["registries"].as_array().unwrap();
@@ -2079,7 +1734,7 @@ mod tests {
     fn warns_on_a_repository_that_the_list_misses() {
         let catalog =
             serde_json::json!({ "repositories": ["library/traefik", "frontend", "bitnami/redis"] });
-        let refs = "base traefik:v3\n";
+        let refs = "local traefik:v3\n";
         assert_eq!(unlisted_repositories(&catalog, refs), vec!["bitnami/redis"]);
     }
 

@@ -2,7 +2,6 @@
 
 use std::collections::BTreeSet;
 use std::fs;
-use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
@@ -150,17 +149,6 @@ pub fn service_deploy(cluster: &Cluster, service: &str, chain: &mut Vec<String>)
         bail!("no such deployable: there is no services/{service} and no apps/{service}");
     };
     let justfile = fs::read_to_string(format!("{dir}/justfile")).unwrap_or_default();
-    let mut deps = declared(&justfile, "dep-");
-    if kind == "service" {
-        deps.insert("db-secrets".to_string());
-    }
-    if cluster.tier == "full" {
-        step("full tier: dependencies come from the platform charts, not stand-ins");
-        deps.clear();
-    }
-    for dep in &deps {
-        exec::status("bash", &["scripts/dep-apply.sh", dep], &[])?;
-    }
     chain.push(service.to_string());
     for name in declared(&justfile, "svc-") {
         if chain.contains(&name) {
@@ -353,172 +341,7 @@ pub fn platform_deploy(cluster: &Cluster, chart: &str) -> Result<()> {
     Ok(())
 }
 
-fn port_open(port: &str) -> bool {
-    port.parse::<u16>().is_ok_and(|p| {
-        TcpStream::connect_timeout(&([127, 0, 0, 1], p).into(), Duration::from_millis(300)).is_ok()
-    })
-}
-
-pub fn svc_apply(args: &[String]) -> Result<()> {
-    let service = args
-        .first()
-        .context("usage: tabkit-ops svc-apply <service>")?;
-    if !Path::new(&format!("services/{service}")).is_dir() {
-        bail!("no such service: services/{service}");
-    }
-    let cluster = Cluster::detect()?;
-    let port = service_port(service)?;
-    let dir = run_dir();
-    let pidfile = dir.join(format!("portforward-{service}.pid"));
-    cluster.require()?;
-    if port_open(&port) {
-        detail(&format!(
-            "svc-{service} already reachable on :{port}, skipping"
-        ));
-        return Ok(());
-    }
-    if pidfile.is_file() {
-        let pid = fs::read_to_string(&pidfile)?;
-        let _ = exec::succeeds("kill", &[pid.trim()]);
-        fs::remove_file(&pidfile)?;
-    }
-    if cluster.kok(&[
-        "-n",
-        &cluster.ns,
-        "rollout",
-        "status",
-        &format!("deploy/{service}-server"),
-        "--timeout=0",
-    ]) {
-        detail(&format!("svc-{service} already deployed, forwarding only"));
-    } else {
-        step(&format!(
-            "svc-{service}: deploying, because the caller needs it and you are not working on it"
-        ));
-        service_deploy(&cluster, service, &mut Vec::new())?;
-    }
-    step(&format!(
-        "svc-{service}: forwarding :{port} → {service}-server:80"
-    ));
-    fs::create_dir_all(&dir)?;
-    let log_path = dir.join(format!("portforward-{service}.log"));
-    let log = fs::File::create(&log_path)?;
-    // The forward outlives this command, because the next recipe needs it. `cluster-remove` stops it through the pidfile.
-    let child = Command::new("nohup")
-        .args([
-            "kubectl",
-            "--context",
-            &cluster.ctx(),
-            "-n",
-            &cluster.ns,
-            "port-forward",
-            &format!("svc/{service}-server"),
-            &format!("{port}:80"),
-        ])
-        .stdin(Stdio::null())
-        .stdout(log.try_clone()?)
-        .stderr(log)
-        .spawn()
-        .context("cannot run kubectl")?;
-    fs::write(&pidfile, format!("{}\n", child.id()))?;
-    for _ in 0..50 {
-        if port_open(&port) {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(200));
-    }
-    if !port_open(&port) {
-        bail!(
-            "svc-{service}: port-forward did not start. See {}",
-            log_path.display()
-        );
-    }
-    ok(&format!("svc-{service} reachable on :{port}"));
-    Ok(())
-}
-
-fn match_rule(resources: &[&str]) -> String {
-    resources
-        .iter()
-        .map(|r| format!("PathPrefix(`/api/{r}`)"))
-        .collect::<Vec<_>>()
-        .join(" || ")
-}
-
-fn glue_service(service: &str, ns: &str, port: &str) -> String {
-    format!(
-        "apiVersion: v1\nkind: Service\nmetadata:\n  name: {service}-dev\n  namespace: {ns}\n  labels: {{ local.platform/glue: \"{service}\" }}\nspec:\n  ports:\n    - name: http\n      port: {port}\n      targetPort: {port}\n"
-    )
-}
-
-fn glue_route(service: &str, ns: &str, port: &str, domain: &str, rule: &str) -> String {
-    format!(
-        "apiVersion: traefik.io/v1alpha1\nkind: Middleware\nmetadata:\n  name: {service}-dev-stripprefix\n  namespace: {ns}\n  labels: {{ local.platform/glue: \"{service}\" }}\nspec:\n  stripPrefix:\n    prefixes:\n      - /api\n---\napiVersion: traefik.io/v1alpha1\nkind: IngressRoute\nmetadata:\n  name: {service}-dev\n  namespace: {ns}\n  labels: {{ local.platform/glue: \"{service}\" }}\nspec:\n  entryPoints: [websecure]\n  routes:\n    - kind: Rule\n      match: Host(`{domain}`) && ({rule})\n      middlewares:\n        - name: strip-identity-headers\n        - name: oathkeeper-forward-auth\n        - name: security-headers\n        - name: {service}-dev-stripprefix\n      services:\n        - name: {service}-dev\n          port: {port}\n  tls:\n    secretName: wildcard-tls\n"
-    )
-}
-
-pub fn service_dev(args: &[String]) -> Result<()> {
-    let service = args.first().context("usage: just service-dev <svc>")?;
-    let cluster = Cluster::detect()?;
-    let port = service_port(service)?;
-    let dir = format!("services/{service}");
-    let values_file = format!("infra/gitops/services/local/values/{service}.yaml");
-    if !Path::new(&dir).is_dir() {
-        bail!("no such service: {dir}");
-    }
-    if !Path::new(&values_file).is_file() {
-        bail!("missing local values: {values_file}");
-    }
-    if cluster.kok(&[
-        "-n",
-        &cluster.ns,
-        "get",
-        &format!("deploy/{service}-server"),
-    ]) {
-        bail!("{service} is deployed in-cluster. Run 'just cluster-remove {service}' first");
-    }
-    step(&format!("stamping the edge glue for a native {service}"));
-    cluster.apply(None, &glue_service(service, &cluster.ns, &port))?;
-    let listed = exec::output(
-        "yq",
-        &[
-            "-r",
-            r#".ingress.resources // [] | join(" ")"#,
-            &values_file,
-        ],
-    )?;
-    let resources: Vec<&str> = listed.split_whitespace().collect();
-    if resources.is_empty() {
-        bail!(
-            "{service} declares no ingress.resources in {values_file}, so there is nothing to route"
-        );
-    }
-    cluster.apply(
-        None,
-        &glue_route(
-            service,
-            &cluster.ns,
-            &port,
-            &cluster.domain,
-            &match_rule(&resources),
-        ),
-    )?;
-    cluster.stage_glue(Some((service, &port)))?;
-    println!(
-        "\n✓ {service} glued to the host on :{port}.\n\n  Now run it. Its own tasks pull in the dependency components:\n    cd services/{service} && just server\n\n  Reached at:  https://{}:8443/api/{}\n  Through:     the real Oathkeeper chain, so identity headers are real here\n  Remove:      just cluster-remove {service}",
-        cluster.domain, resources[0]
-    );
-    Ok(())
-}
-
 pub fn populate_zot(cluster: &Cluster) -> Result<()> {
-    if cluster.tier != "full" {
-        detail(&format!(
-            "populate-zot: no in-cluster zot on the {} tier, skipping",
-            cluster.tier
-        ));
-        return Ok(());
-    }
     let env_or = |name: &str, default: &str| {
         std::env::var(name)
             .ok()
@@ -640,14 +463,8 @@ pub fn argo(args: &[String]) -> Result<()> {
     if verb != "pause" && verb != "resume" {
         bail!("'{verb}' is not a verb. Use \"pause\" or \"resume\"");
     }
-    let cluster = Cluster::detect()?;
+    let cluster = Cluster::local()?;
     cluster.require()?;
-    if cluster.tier != "full" {
-        bail!(
-            "Argo CD runs on the full tier only, and the {} tier is what is up.\n  Nothing reconciles the inner loop, so there is no window to open or close.",
-            cluster.tier
-        );
-    }
     if !cluster.kok(&["-n", "argocd", "get", STS]) {
         bail!(
             "no application-controller in {}. The full tier is up but its\n  GitOps bootstrap is not. Run '{}' again.",
@@ -881,7 +698,7 @@ pub fn ci_preview(args: &[String]) -> Result<()> {
             .exec();
         bail!("cannot start again: {error}");
     }
-    let cluster = Cluster::with_tier("full")?;
+    let cluster = Cluster::local()?;
     if verb == "down" {
         step(&format!("destroying preview pr-{pr}"));
         cluster.down()?;
@@ -977,14 +794,6 @@ mod tests {
             "server:\n  enabled: true\nworker:\n  enabled: false\n"
         ));
         assert!(!worker_enabled("server:\n  enabled: true\n"));
-    }
-
-    #[test]
-    fn the_rule_matches_each_resource() {
-        assert_eq!(
-            match_rule(&["orders", "carts"]),
-            "PathPrefix(`/api/orders`) || PathPrefix(`/api/carts`)"
-        );
     }
 
     #[test]

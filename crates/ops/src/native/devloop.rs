@@ -39,42 +39,6 @@ fn forward(
     command.spawn().context("cannot run kubectl")
 }
 
-pub fn dev_forward() -> Result<()> {
-    let cluster = Cluster::detect()?;
-    let ns = cluster.ns.clone();
-    step("forwarding deps: postgres 5432, temporal 7233 and 8233. Press Ctrl-C to stop");
-    let mut children = Vec::new();
-    for (target, ports) in [
-        ("svc/postgres", "5432:5432"),
-        ("svc/temporal", "7233:7233"),
-        ("svc/temporal", "8233:8233"),
-        ("svc/openfga", "18080:8080"),
-    ] {
-        children.push(Background(forward(&cluster, &ns, target, ports, false)?));
-    }
-    if cluster.kok(&["-n", "otel-agent", "get", "svc", "otel-collector"]) {
-        step("observability detected: grafana 3001, faro 12347");
-        children.push(Background(forward(
-            &cluster,
-            &ns,
-            "svc/grafana",
-            "3001:80",
-            false,
-        )?));
-        children.push(Background(forward(
-            &cluster,
-            "otel-agent",
-            "svc/otel-collector",
-            "12347:8027",
-            false,
-        )?));
-    }
-    for child in &mut children {
-        let _ = child.0.wait();
-    }
-    Ok(())
-}
-
 fn decode(cluster: &Cluster, namespace: &str, secret: &str, path: &str) -> Result<Vec<u8>> {
     let encoded = cluster.kout(&[
         "-n",
@@ -104,7 +68,7 @@ fn decode(cluster: &Cluster, namespace: &str, secret: &str, path: &str) -> Resul
 }
 
 pub fn dev_frontend() -> Result<()> {
-    let cluster = Cluster::detect()?;
+    let cluster = Cluster::local()?;
     let cache = std::env::var("XDG_CACHE_HOME")
         .ok()
         .filter(|v| !v.is_empty())
@@ -130,96 +94,6 @@ pub fn dev_frontend() -> Result<()> {
         .current_dir("apps/frontend")
         .exec();
     bail!("cannot run bun: {error}");
-}
-
-pub fn mock(args: &[String]) -> Result<()> {
-    const SPEC: &str = "apps/frontend/public/devportal/openapi/internal.json";
-    const MANIFEST: &str = "infra/local/mock.yaml";
-    let cluster = Cluster::detect()?;
-    let ns = cluster.ns.clone();
-    match args.first().map(String::as_str) {
-        Some("start") => {
-            if !Path::new(SPEC).is_file() {
-                bail!("missing {SPEC}. Run `just gen` first");
-            }
-            step("stamping the committed projection into the mock's spec ConfigMap");
-            let rendered = cluster.kout(&[
-                "-n",
-                &ns,
-                "create",
-                "configmap",
-                "mock-spec",
-                &format!("--from-file=internal.json={SPEC}"),
-                "--dry-run=client",
-                "-o",
-                "yaml",
-            ])?;
-            super::cluster::pipe_in(
-                "kubectl",
-                &[
-                    "--context",
-                    &cluster.ctx(),
-                    "-n",
-                    &ns,
-                    "apply",
-                    "--server-side",
-                    "--force-conflicts",
-                    "-f",
-                    "-",
-                ],
-                &rendered,
-            )?;
-            detail(&format!("{} bytes from {SPEC}", fs::metadata(SPEC)?.len()));
-            step("applying the mock");
-            cluster.kq(&["-n", &ns, "apply", "-f", MANIFEST])?;
-            let hash: String = exec::output("sha256sum", &[SPEC])?
-                .chars()
-                .take(16)
-                .collect();
-            let patch = json!({ "spec": { "template": { "metadata": { "annotations": { "local.platform/spec-hash": hash } } } } }).to_string();
-            cluster.kq(&[
-                "-n",
-                &ns,
-                "patch",
-                "deployment",
-                "mock",
-                "--type",
-                "merge",
-                "-p",
-                &patch,
-            ])?;
-            cluster.k(&[
-                "-n",
-                &ns,
-                "rollout",
-                "status",
-                "deployment/mock",
-                "--timeout=120s",
-            ])?;
-            ok(&format!(
-                "mock serving /api at https://{}:8443/api/products",
-                local_domain()
-            ));
-            detail("it answers from the spec's examples. It has no session, no 401, and no state");
-            Ok(())
-        }
-        Some("stop") => {
-            step("removing the mock");
-            cluster.kq(&["-n", &ns, "delete", "-f", MANIFEST, "--ignore-not-found"])?;
-            cluster.kq(&[
-                "-n",
-                &ns,
-                "delete",
-                "configmap",
-                "mock-spec",
-                "--ignore-not-found",
-            ])?;
-            ok("mock removed. /api goes to whatever is deployed");
-            Ok(())
-        }
-        Some("logs") => cluster.k(&["-n", &ns, "logs", "-f", "deployment/mock"]),
-        _ => bail!("usage: just mock-start, mock-stop, or mock-logs"),
-    }
 }
 
 /// A JSON call to a local port-forward. The body goes on standard input.
@@ -288,7 +162,7 @@ fn read_password(email: &str) -> Result<String> {
 
 pub fn auth_token(args: &[String]) -> Result<()> {
     let email = args.first().context("usage: just auth-token <email>")?;
-    let cluster = Cluster::detect()?;
+    let cluster = Cluster::local()?;
     let password = read_password(email)?;
     let _forward = Background(forward(
         &cluster,

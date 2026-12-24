@@ -67,7 +67,6 @@ pub const COMMANDS: &[&str] = &[
     "cluster",
     "commit-links",
     "db-migrate",
-    "dev-forward",
     "dev-frontend",
     "dns",
     "e2e",
@@ -92,7 +91,6 @@ pub const COMMANDS: &[&str] = &[
     "lint-secrets",
     "lint-shell",
     "lint-sql",
-    "mock",
     "native",
     "new-service",
     "nix-hashes",
@@ -112,9 +110,7 @@ pub const COMMANDS: &[&str] = &[
     "secrets-gpg",
     "secrets-updatekeys",
     "service-deploy",
-    "service-dev",
     "supply-chain-inventory",
-    "svc-apply",
     "test-alerts",
     "test-integration",
 ];
@@ -134,25 +130,21 @@ pub fn run(name: &str, args: &[String]) -> Result<()> {
         "ci-preview" => deploy::ci_preview(args),
         "cluster" => cluster::run(args),
         "commit-links" => links::run(args),
-        "dev-forward" => devloop::dev_forward(),
         "dev-frontend" => devloop::dev_frontend(),
         "egress" => egress::run(args),
         "lighthouse-stack" => devloop::lighthouse_stack(args),
-        "mock" => devloop::mock(args),
         "native" => inner::run(args),
         "ops-grant" => devloop::ops_grant(args),
         "platform-deploy" => {
             let chart = args.first().context("usage: just cluster-add <chart>")?;
-            deploy::platform_deploy(&cluster::Cluster::detect()?, chart)
+            deploy::platform_deploy(&cluster::Cluster::local()?, chart)
         }
-        "populate-zot" => deploy::populate_zot(&cluster::Cluster::detect()?),
+        "populate-zot" => deploy::populate_zot(&cluster::Cluster::local()?),
         "privacy" => devloop::privacy(args),
         "service-deploy" => {
             let service = args.first().context("usage: just cluster-add <svc>")?;
-            deploy::service_deploy(&cluster::Cluster::detect()?, service, &mut Vec::new())
+            deploy::service_deploy(&cluster::Cluster::local()?, service, &mut Vec::new())
         }
-        "service-dev" => deploy::service_dev(args),
-        "svc-apply" => deploy::svc_apply(args),
         "bootstrap" => secrets::bootstrap(),
         "forge-apply" => forgeops::apply(),
         "forge-ci-user" => forgeops::ci_user(),

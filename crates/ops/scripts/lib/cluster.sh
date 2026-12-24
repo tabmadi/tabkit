@@ -18,68 +18,16 @@ DOMAIN="${DOMAIN:-dev.localtest.me}"
 # shellcheck disable=SC2034
 ZOT_IMAGE="ghcr.io/project-zot/zot-linux-amd64:v2.1.23"
 
-# Checked when the file is sourced. The functions run as `$(cluster_ctx)`, where an exit ends only the subshell.
-case "${TIER:-}" in
-"" | base | full) ;;
-*) fail "'${TIER}' is not a tier. Use \"base\" or \"full\"" ;;
-esac
-
-cluster_tier() { printf '%s' "$TIER"; }
-# The tier is an argument, so a message naming a command names its tier too.
-up_hint() {
-  if [ "$TIER" = full ]; then printf 'just cluster-up full'; else printf 'just cluster-up'; fi
-}
-# The full tier's name includes the tier, so `docker ps` and `kubectl config get-contexts` both show which cluster is which.
-cluster_name_of() {
-  if [ "$1" = full ]; then printf '%s-full' "$CLUSTER"; else printf '%s' "$CLUSTER"; fi
-}
-cluster_name() { cluster_name_of "$TIER"; }
-other_tier() { if [ "$TIER" = full ]; then printf 'base'; else printf 'full'; fi; }
+# The one local cluster, per ADR-0600 of a platform project. `CLUSTER` names another, such as a CI preview.
+up_hint() { printf 'just cluster-up'; }
+cluster_name() { printf '%s' "$CLUSTER"; }
 cluster_exists() { kind get clusters 2>/dev/null | grep -qx "$1"; }
-cluster_ctx() { printf 'kind-%s' "$(cluster_name)"; }
-
-# True when this cluster's node runs, not only exists. Both tiers can exist at once.
-# Only one can hold the edge ports, so only one serves.
-cluster_running() {
-  docker inspect -f '{{.State.Running}}' "${1}-control-plane" 2>/dev/null | grep -qx true
-}
-
-# The tier that is up, or nothing. A running tier wins over a created one.
-# When the answer is not clear, it returns nothing, so the caller must name the cluster it wants.
-detect_tier() {
-  # One listing for both tiers: this runs on every source, and `kind get clusters` is a docker round-trip.
-  # `if`, not `&&`, so a stopped cluster is an answer and not a non-zero status that ends the caller under `set -e`.
-  local tier name clusters running=() present=()
-  clusters="$(kind get clusters 2>/dev/null || true)"
-  for tier in base full; do
-    name="$(cluster_name_of "$tier")"
-    printf '%s\n' "$clusters" | grep -qx "$name" || continue
-    present+=("$tier")
-    if cluster_running "$name"; then running+=("$tier"); fi
-  done
-  if [ "${#running[@]}" -eq 1 ]; then
-    printf '%s' "${running[0]}"
-  elif [ "${#running[@]}" -eq 0 ] && [ "${#present[@]}" -eq 1 ]; then
-    printf '%s' "${present[0]}"
-  else
-    return 1
-  fi
-}
-
-# The tier a script acts on. The order: TIER from tabkit-ops, then TIER_FROM_ARGV=1 for cluster.sh, then the tier that is up, then base.
-# A hardcoded default fails with no clear error: every kubectl fails against a context that does not exist, and it looks like the platform is down.
-if [ -z "${TIER:-}" ] && [ -z "${TIER_FROM_ARGV:-}" ]; then
-  TIER="$(detect_tier || true)"
-fi
-TIER="${TIER:-base}"
-# Exported, because stages call scripts that resolve the context from it.
-# Without the export, `identity-seed.sh` seeds the inner loop while the full tier waits.
-export TIER
+cluster_ctx() { printf 'kind-%s' "$CLUSTER"; }
 
 k() { kubectl --context "$(cluster_ctx)" "$@"; }
 h() { helm --kube-context "$(cluster_ctx)" "$@"; }
 
-# Poll until a command succeeds. Custom readiness loops made the two tiers drift apart.
+# Poll until a command succeeds, so every script waits the same way.
 wait_for() { # <what> <seconds> <cmd> [args]
   local what="$1" budget="$2"
   shift 2
