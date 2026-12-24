@@ -23,6 +23,7 @@ pub mod files;
 pub mod forge;
 pub mod forgeops;
 pub mod generate;
+pub mod inner;
 mod integration;
 pub mod links;
 pub mod lint;
@@ -92,6 +93,7 @@ pub const COMMANDS: &[&str] = &[
     "lint-shell",
     "lint-sql",
     "mock",
+    "native",
     "new-service",
     "nix-hashes",
     "ops-grant",
@@ -137,6 +139,7 @@ pub fn run(name: &str, args: &[String]) -> Result<()> {
         "egress" => egress::run(args),
         "lighthouse-stack" => devloop::lighthouse_stack(args),
         "mock" => devloop::mock(args),
+        "native" => inner::run(args),
         "ops-grant" => devloop::ops_grant(args),
         "platform-deploy" => {
             let chart = args.first().context("usage: just cluster-add <chart>")?;
