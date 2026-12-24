@@ -4,12 +4,15 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 use regex::Regex;
 use saphyr::{MarkedYaml, Scalar, YamlData};
 use serde_json::{Map, Value, json};
 use tabkit_core::yaml;
+
+use super::exec;
 
 /// Where the rendered files and the state of the processes live, under the root of the project.
 pub const DIR: &str = ".tabkit/native";
@@ -166,7 +169,7 @@ fn config_files(objects: &[Value], names: &[&str]) -> BTreeMap<String, String> {
 
 /// The Traefik file configuration of the committed `Middleware` and `IngressRoute` objects.
 /// A middleware is copied as it is. A route whose upstream or gate has no local port is left out, such as an ops tool.
-/// With the mock, every route that has forward-auth goes to the mock, as the in-cluster mock took `/api`.
+/// With the mock, every `/api` route goes to the mock, as the in-cluster mock took `/api`.
 fn edge(
     objects: &[Value],
     ports: &BTreeMap<String, u16>,
@@ -223,8 +226,8 @@ fn edge(
                     );
                 }
             }
-            let gated = names.iter().any(|m| m == "oathkeeper-forward-auth");
-            let port = if mock && gated {
+            let api = rule.contains("PathPrefix(`/api/") && ports.contains_key(upstream);
+            let port = if mock && api {
                 Some(MOCK_PORT)
             } else {
                 ports.get(upstream).copied()
@@ -337,25 +340,473 @@ pub fn render(mock: bool) -> Result<Vec<String>> {
         &dir.join("tls.crt"),
         &dir.join("tls.key"),
     )?;
+    // A rename is atomic, so the watching edge never reads a half-written file.
     fs::write(
-        dir.join("edge.yaml"),
+        dir.join("edge.yaml.new"),
         serde_json::to_string_pretty(&config)?,
     )?;
+    fs::rename(dir.join("edge.yaml.new"), dir.join("edge.yaml"))?;
     written.push("edge.yaml".to_string());
     Ok(written)
 }
 
+/// The databases of the inner loop: one for each service whose `.env.example` names a `DATABASE_URL`, and Kratos's.
+fn databases() -> Result<Vec<String>> {
+    let mut out = vec!["kratos".to_string()];
+    let url = Regex::new(r"(?m)^DATABASE_URL=postgres://[^/]+/([a-z_]+)")?;
+    for entry in fs::read_dir("services")? {
+        let path = entry?.path();
+        let Ok(env) = fs::read_to_string(path.join(".env.example")) else {
+            continue;
+        };
+        if let Some(c) = url.captures(&env) {
+            out.push(c[1].to_string());
+        }
+    }
+    out.sort();
+    out.dedup();
+    Ok(out)
+}
+
+/// The services that run a server natively, by their registered port.
+fn servers(ports: &BTreeMap<String, u16>) -> Vec<(String, u16)> {
+    ports
+        .iter()
+        .filter_map(|(name, port)| {
+            let service = name.strip_suffix("-server")?;
+            Path::new("services")
+                .join(service)
+                .join("cmd/server")
+                .is_dir()
+                .then(|| (service.to_string(), *port))
+        })
+        .collect()
+}
+
+/// The secrets of the local Kratos: created once, random, and kept in `DIR`.
+fn kratos_secrets(dir: &Path) -> Result<Vec<(String, String)>> {
+    let file = dir.join("kratos.env");
+    if !file.is_file() {
+        let random = |n: usize| -> Result<String> {
+            let hex = exec::output("openssl", &["rand", "-hex", &n.to_string()])?;
+            Ok(hex.trim().chars().take(n).collect())
+        };
+        fs::write(
+            &file,
+            format!(
+                "SECRETS_DEFAULT={}\nSECRETS_COOKIE={}\nSECRETS_CIPHER={}\n",
+                random(32)?,
+                random(32)?,
+                random(32)?
+            ),
+        )?;
+    }
+    Ok(fs::read_to_string(&file)?
+        .lines()
+        .filter_map(|l| {
+            l.split_once('=')
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+        })
+        .collect())
+}
+
+/// The certificate of the edge, from the mkcert CA of the machine. mkcert creates the CA on first use.
+fn certificate(dir: &Path) -> Result<()> {
+    let (cert, key) = (dir.join("tls.crt"), dir.join("tls.key"));
+    if cert.is_file() && key.is_file() {
+        return Ok(());
+    }
+    let (c, k) = (cert.display().to_string(), key.display().to_string());
+    exec::output(
+        "mkcert",
+        &[
+            "-cert-file",
+            &c,
+            "-key-file",
+            &k,
+            "dev.localtest.me",
+            "*.dev.localtest.me",
+            "*.ops.dev.localtest.me",
+        ],
+    )?;
+    eprintln!(
+        "  the edge certificate comes from the mkcert CA. Run `mkcert -install` once, so the browser trusts it"
+    );
+    Ok(())
+}
+
+fn env_list(pairs: &[(String, String)]) -> Value {
+    Value::Array(
+        pairs
+            .iter()
+            .map(|(k, v)| Value::String(format!("{k}={v}")))
+            .collect(),
+    )
+}
+
+/// The process-compose project of the inner loop. The floor starts with it. The rest is disabled until a recipe asks.
+fn project(root: &Path, dir: &Path, ports: &BTreeMap<String, u16>) -> Result<Value> {
+    let d = dir.display();
+    let mut kratos_env = kratos_secrets(dir)?;
+    kratos_env.extend([
+        (
+            "DSN".to_string(),
+            "postgres://dev@127.0.0.1:5432/kratos?sslmode=disable".to_string(),
+        ),
+        (
+            "COURIER_SMTP_CONNECTION_URI".to_string(),
+            "smtp://127.0.0.1:1025/?disable_starttls=true".to_string(),
+        ),
+        ("SQA_OPT_OUT".to_string(), "true".to_string()),
+    ]);
+    let creates: Vec<String> = databases()?
+        .iter()
+        .map(|db| format!("createdb -h 127.0.0.1 -U dev {db} 2>/dev/null || true"))
+        .collect();
+    let http = |port: u16, path: &str| json!({ "http_get": { "host": "127.0.0.1", "port": port, "path": path }, "period_seconds": 1, "timeout_seconds": 2, "failure_threshold": 120 });
+    let tcp = |port: u16| json!({ "exec": { "command": format!("bash -c 'echo > /dev/tcp/127.0.0.1/{port}'") }, "period_seconds": 1, "failure_threshold": 300 });
+    let healthy = |name: &str| json!({ name: { "condition": "process_healthy" } });
+    let mut processes = json!({
+        "postgres": {
+            "command": format!("[ -d {d}/pg ] || initdb -D {d}/pg -U dev --auth=trust >/dev/null; exec postgres -D {d}/pg -p 5432 -k {d} -c listen_addresses=127.0.0.1"),
+            "readiness_probe": { "exec": { "command": "pg_isready -h 127.0.0.1 -p 5432 -U dev" }, "period_seconds": 1, "failure_threshold": 60 },
+            "shutdown": { "signal": 2 },
+        },
+        "databases": {
+            "command": creates.join("; "),
+            "depends_on": healthy("postgres"),
+            "availability": { "restart": "no" },
+        },
+        "kratos-migrate": {
+            "command": format!("kratos migrate sql -e --yes -c {d}/kratos.yaml"),
+            "environment": env_list(&kratos_env),
+            "depends_on": { "databases": { "condition": "process_completed_successfully" } },
+            "availability": { "restart": "no" },
+        },
+        "kratos": {
+            "command": format!("kratos serve -c {d}/kratos.yaml"),
+            "environment": env_list(&kratos_env),
+            "depends_on": { "kratos-migrate": { "condition": "process_completed_successfully" } },
+            "readiness_probe": http(4434, "/health/ready"),
+        },
+        "oathkeeper": {
+            "command": format!("oathkeeper serve -c {d}/oathkeeper.yaml"),
+            "depends_on": healthy("kratos"),
+            "readiness_probe": http(4456, "/health/ready"),
+        },
+        "mailpit": {
+            "command": "mailpit --smtp 127.0.0.1:1025 --listen 127.0.0.1:8025",
+            "readiness_probe": tcp(1025),
+        },
+        "edge": {
+            "command": format!("traefik --configFile={d}/traefik.yaml"),
+            "depends_on": healthy("oathkeeper"),
+            "readiness_probe": tcp(EDGE_PORT),
+        },
+        "temporal": {
+            "command": "temporal server start-dev --ip 127.0.0.1 --port 7233 --ui-port 8233 --log-level warn",
+            "disabled": true,
+            "readiness_probe": tcp(7233),
+        },
+        "openfga": {
+            "command": "openfga run --datastore-engine memory --authn-method preshared --authn-preshared-keys dev --http-addr 127.0.0.1:18080 --grpc-addr 127.0.0.1:18081 --playground-enabled=false --metrics-enabled=false",
+            "disabled": true,
+            "readiness_probe": http(18080, "/healthz"),
+        },
+        "mock": {
+            "command": format!("prism mock -h 127.0.0.1 -p {MOCK_PORT} --multiprocess false {}", root.join("apps/frontend/public/devportal/openapi/internal.json").display()),
+            "disabled": true,
+            "readiness_probe": tcp(MOCK_PORT),
+        },
+    });
+    for (service, port) in servers(ports) {
+        processes[format!("svc-{service}")] = json!({
+            "command": "just server",
+            "working_dir": root.join("services").join(&service).display().to_string(),
+            "disabled": true,
+            "readiness_probe": tcp(port),
+        });
+    }
+    Ok(json!({ "version": "0.5", "processes": processes }))
+}
+
+fn compose(dir: &Path, args: &[&str]) -> Result<String> {
+    let socket = dir.join("compose.sock").display().to_string();
+    let mut all = vec!["-U", "-u", socket.as_str()];
+    all.extend_from_slice(args);
+    exec::output("process-compose", &all)
+}
+
+fn running(dir: &Path) -> bool {
+    dir.join("compose.sock").exists() && compose(dir, &["process", "list"]).is_ok()
+}
+
+fn port_open(port: u16) -> bool {
+    std::net::TcpStream::connect_timeout(&([127, 0, 0, 1], port).into(), Duration::from_millis(300))
+        .is_ok()
+}
+
+/// The floor processes that ended without success, from the process list.
+fn failed(list: &Value) -> Vec<String> {
+    list.as_array()
+        .into_iter()
+        .flatten()
+        .filter(|p| p["status"] == "Skipped" || (p["status"] == "Completed" && p["exit_code"] != 0))
+        .filter_map(|p| p["name"].as_str().map(str::to_string))
+        .collect()
+}
+
+/// Waits until the edge answers. A floor process that ends without success stops the wait at once.
+fn wait_floor(dir: &Path) -> Result<()> {
+    for _ in 0..720 {
+        if port_open(EDGE_PORT) {
+            return Ok(());
+        }
+        let list: Value = serde_json::from_str(&compose(dir, &["process", "list", "-o", "json"])?)?;
+        let dead = failed(&list);
+        if !dead.is_empty() {
+            bail!(
+                "the inner loop did not start: {} failed. `just native-logs <process>` shows why",
+                dead.join(", ")
+            );
+        }
+        std::thread::sleep(Duration::from_millis(250));
+    }
+    bail!("the edge did not answer on port {EDGE_PORT} in 180s")
+}
+
+/// Starts the floor: Postgres, Kratos, Oathkeeper, Mailpit, and the edge. A second call only renders again.
+fn up(mock: bool) -> Result<()> {
+    let root = std::env::current_dir()?;
+    let dir = root.join(DIR);
+    render(mock)?;
+    if running(&dir) {
+        println!("✓ the inner loop runs. The edge reloads the rendered routes");
+        return Ok(());
+    }
+    if port_open(EDGE_PORT) {
+        bail!(
+            "port {EDGE_PORT} is taken, most likely by the full tier. Only one tier serves at a time: run `just cluster-stop` first"
+        );
+    }
+    certificate(&dir)?;
+    let ports = addresses(&fs::read_to_string("scripts/lib/ports.sh")?);
+    let traefik = json!({
+        "entryPoints": { "websecure": { "address": format!("127.0.0.1:{EDGE_PORT}") } },
+        "providers": { "file": { "filename": dir.join("edge.yaml").display().to_string(), "watch": true } },
+        "log": { "level": "WARN" },
+    });
+    fs::write(
+        dir.join("traefik.yaml"),
+        serde_json::to_string_pretty(&traefik)?,
+    )?;
+    fs::write(
+        dir.join("compose.yaml"),
+        serde_json::to_string_pretty(&project(&root, &dir, &ports)?)?,
+    )?;
+    let socket = dir.join("compose.sock").display().to_string();
+    let log = dir.join("compose.log").display().to_string();
+    let config = dir.join("compose.yaml").display().to_string();
+    let started = std::time::Instant::now();
+    exec::output(
+        "process-compose",
+        &[
+            "up",
+            "-f",
+            &config,
+            "-D",
+            "-U",
+            "-u",
+            &socket,
+            "-L",
+            &log,
+            "--disable-dotenv",
+            "--keep-project",
+            "--ordered-shutdown",
+        ],
+    )?;
+    wait_floor(&dir)?;
+    seed()?;
+    println!(
+        "✓ the inner loop is up in {:.1}s at https://dev.localtest.me:{EDGE_PORT}",
+        started.elapsed().as_secs_f64()
+    );
+    Ok(())
+}
+
+/// The port that tells a component is up.
+fn ready_port(name: &str, ports: &BTreeMap<String, u16>) -> Option<u16> {
+    match name {
+        "temporal" => Some(7233),
+        "openfga" => Some(18080),
+        "mock" => Some(MOCK_PORT),
+        _ => name
+            .strip_prefix("svc-")
+            .and_then(|s| ports.get(&format!("{s}-server")).copied()),
+    }
+}
+
+/// Starts one disabled process of the project, such as `temporal` or `svc-catalog`, and waits for it.
+fn start(name: &str) -> Result<()> {
+    let dir = std::env::current_dir()?.join(DIR);
+    if !running(&dir) {
+        up(false)?;
+    }
+    let ports = addresses(&fs::read_to_string("scripts/lib/ports.sh")?);
+    let port = ready_port(name, &ports)
+        .with_context(|| format!("{name} is not a process of the inner loop"))?;
+    if port_open(port) {
+        return Ok(());
+    }
+    compose(&dir, &["process", "start", name])?;
+    for _ in 0..1200 {
+        if port_open(port) {
+            println!("✓ {name} is up on port {port}");
+            return Ok(());
+        }
+        let list: Value =
+            serde_json::from_str(&compose(&dir, &["process", "list", "-o", "json"])?)?;
+        let ended = list
+            .as_array()
+            .into_iter()
+            .flatten()
+            .any(|p| p["name"] == name && p["status"] == "Completed");
+        if ended {
+            bail!(
+                "{name} ended before it answered on port {port}. `just native-logs {name}` shows why"
+            );
+        }
+        std::thread::sleep(Duration::from_millis(250));
+    }
+    bail!("{name} did not answer on port {port} in 300s");
+}
+
+/// Seeds the committed test identities through the Kratos admin API, as `scripts/identity-seed.sh` does in the full tier.
+/// The import runs no self-service flow, so the orgs hook runs here when orgs runs.
+fn seed() -> Result<()> {
+    let list = exec::output(
+        "bun",
+        &[
+            "--silent",
+            "-e",
+            "console.log(JSON.stringify((await import(\"./test/e2e/fixtures/identities.ts\")).IDENTITIES))",
+        ],
+    )?;
+    let identities: Vec<Value> = serde_json::from_str(list.trim())?;
+    let admin = "http://127.0.0.1:4434/admin/identities";
+    let orgs = addresses(&fs::read_to_string("scripts/lib/ports.sh")?)
+        .get("orgs-server")
+        .copied();
+    for identity in identities {
+        let email = identity["email"]
+            .as_str()
+            .context("an identity has no email")?;
+        let found: Value = serde_json::from_str(&exec::output(
+            "curl",
+            &["-fsS", &format!("{admin}?credentials_identifier={email}")],
+        )?)?;
+        let id = if let Some(id) = found[0]["id"].as_str() {
+            id.to_string()
+        } else {
+            let body = json!({
+                "schema_id": "user_v1",
+                "traits": { "email": email },
+                "metadata_public": { "operator": identity["operator"] },
+                "credentials": { "password": { "config": { "password": identity["password"] } } },
+                "verifiable_addresses": [{ "value": email, "via": "email", "verified": true, "status": "completed" }],
+            });
+            let made: Value = serde_json::from_str(&exec::output(
+                "curl",
+                &[
+                    "-fsS",
+                    "-H",
+                    "Content-Type: application/json",
+                    "-X",
+                    "POST",
+                    admin,
+                    "-d",
+                    &body.to_string(),
+                ],
+            )?)?;
+            made["id"]
+                .as_str()
+                .context("Kratos returned no id")?
+                .to_string()
+        };
+        if let Some(port) = orgs.filter(|p| port_open(*p)) {
+            let body = json!({ "identity_id": id, "email": email }).to_string();
+            exec::output(
+                "curl",
+                &[
+                    "-fsS",
+                    "-H",
+                    "Content-Type: application/json",
+                    "-X",
+                    "POST",
+                    &format!("http://127.0.0.1:{port}/identity-created"),
+                    "-d",
+                    &body,
+                ],
+            )?;
+        }
+    }
+    Ok(())
+}
+
 /// `tabkit-ops native <verb>`.
 pub fn run(args: &[String]) -> Result<()> {
+    let dir = std::env::current_dir()?.join(DIR);
+    let mock = args.iter().any(|a| a == "--mock");
     match args.first().map(String::as_str) {
         Some("render") => {
-            let mock = args.iter().any(|a| a == "--mock");
             for file in render(mock)? {
                 println!("{DIR}/{file}");
             }
             Ok(())
         }
-        _ => bail!("usage: tabkit-ops native render [--mock]"),
+        Some("up") => up(mock),
+        Some("start") => start(
+            args.get(1)
+                .context("usage: tabkit-ops native start <process>")?,
+        ),
+        Some("svc") => start(&format!(
+            "svc-{}",
+            args.get(1)
+                .context("usage: tabkit-ops native svc <service>")?
+        )),
+        Some("mock") => match args.get(1).map(String::as_str) {
+            Some("on") => {
+                up(true)?;
+                start("mock")
+            }
+            Some("off") => {
+                render(false)?;
+                compose(&dir, &["process", "stop", "mock"]).map(|_| ())
+            }
+            _ => bail!("usage: tabkit-ops native mock on|off"),
+        },
+        Some("down") => {
+            if running(&dir) {
+                compose(&dir, &["down"])?;
+            }
+            println!("✓ the inner loop is down");
+            Ok(())
+        }
+        Some("status") => {
+            print!("{}", compose(&dir, &["process", "list", "-o", "wide"])?);
+            Ok(())
+        }
+        Some("logs") => {
+            let name = args
+                .get(1)
+                .context("usage: tabkit-ops native logs <process>")?;
+            print!(
+                "{}",
+                compose(&dir, &["process", "logs", name, "-n", "200"])?
+            );
+            Ok(())
+        }
+        _ => bail!("usage: tabkit-ops native render|up|start|svc|mock|down|status|logs"),
     }
 }
 
@@ -435,7 +886,7 @@ kind: IngressRoute
 metadata: { name: orders }
 spec:
   routes:
-    - match: PathPrefix(`/api/orders`)
+    - match: Host(`h`) && (PathPrefix(`/api/orders`))
       middlewares: [{ name: oathkeeper-forward-auth, namespace: platform }, { name: strip }]
       services: [{ name: orders-server, port: 80 }]
 ---
@@ -444,7 +895,7 @@ metadata: { name: grafana }
 spec:
   routes:
     - match: HostRegexp(`^grafana`)
-      middlewares: [{ name: strip }]
+      middlewares: [{ name: oathkeeper-forward-auth }]
       services: [{ name: grafana, port: 80 }]
 ";
 
@@ -506,6 +957,19 @@ spec:
             edge["http"]["routers"]["orders-0"]["service"],
             "orders-server-4010"
         );
+        assert!(edge["http"]["routers"].get("grafana-0").is_none());
+    }
+
+    #[test]
+    fn a_process_that_ended_without_success_or_was_skipped_has_failed() {
+        let list = json!([
+            { "name": "postgres", "status": "Completed", "exit_code": 1 },
+            { "name": "kratos", "status": "Skipped", "exit_code": 1 },
+            { "name": "databases", "status": "Completed", "exit_code": 0 },
+            { "name": "mock", "status": "Disabled", "exit_code": 0 },
+            { "name": "edge", "status": "Pending", "exit_code": 0 },
+        ]);
+        assert_eq!(failed(&list), ["postgres", "kratos"]);
     }
 
     #[test]

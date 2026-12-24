@@ -63,6 +63,7 @@ let
       "pg_dump"
       "pg_isready"
       "pg_restore"
+      "postgres"
       "psql"
       "createdb"
     ];
