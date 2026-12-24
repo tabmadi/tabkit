@@ -1623,20 +1623,20 @@ const MIN_FREE_GB: u64 = 15;
 
 /// Fails in seconds on a host that is too full, before an `up` hangs on evicted pods.
 fn preflight_disk() -> Result<()> {
-    let Ok(root) = exec::output("docker", &["info", "-f", "{{.DockerRootDir}}"]) else {
-        return Ok(());
-    };
-    // Docker in a VM, as on macOS, keeps its root out of reach of the host, so df fails and the check is skipped.
-    let Ok(df) = exec::output("df", &["--output=avail", "-B1G", root.trim()]) else {
-        return Ok(());
-    };
-    match df.lines().last().and_then(|l| l.trim().parse::<u64>().ok()) {
-        Some(free) if free < MIN_FREE_GB => bail!(
-            "only {free}GB is free on {}, and a cluster needs {MIN_FREE_GB}GB. Free the host first: `docker system df` shows what Docker holds, and `nix-store --gc` frees the Nix store",
-            root.trim()
-        ),
-        _ => Ok(()),
+    let root = exec::output("docker", &["info", "-f", "{{.DockerRootDir}}"])?;
+    let root = root.trim();
+    let df = exec::output("df", &["--output=avail", "-B1G", root])?;
+    let free = df
+        .lines()
+        .last()
+        .and_then(|l| l.trim().parse::<u64>().ok())
+        .with_context(|| format!("cannot read the free space of {root} from df"))?;
+    if free < MIN_FREE_GB {
+        bail!(
+            "only {free}GB is free on {root}, and a cluster needs {MIN_FREE_GB}GB. Free the host first: `docker system df` shows what Docker holds, and `nix-store --gc` frees the Nix store"
+        );
     }
+    Ok(())
 }
 
 /// The first node that reports disk or memory pressure, from `<node> <true condition>...` lines.
