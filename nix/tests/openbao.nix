@@ -124,7 +124,8 @@ pkgs.testers.runNixOSTest {
         server.succeed("systemctl start tabkit-openbao-snapshot.service")
         file = server.succeed("ls /var/lib/private/openbao-snapshots/*.snap.age").strip()
         server.succeed(f"head -c 21 {file} | grep -q age-encryption.org")
-        server.fail(f"grep -aq kv/ {file}")
+        # The value of the secret, not a short path: three bytes such as `kv/` occur in ciphertext by chance.
+        server.fail(f"grep -aq kept-secret-value {file}")
 
     with subtest("The job keeps only the newest snapshots"):
         for _ in range(2):
