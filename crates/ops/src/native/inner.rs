@@ -21,6 +21,7 @@ const SERVICE_CHART: &str = "infra/helm/service";
 const SERVICE_VALUES: &str = "infra/gitops/services/local";
 const GATEWAY: &str = "infra/gateway";
 const ORY_CHART: &str = "infra/helm/platform/ory";
+const OPENFGA_CHART: &str = "infra/helm/platform/openfga";
 
 /// The local port of each in-cluster address that the inner loop runs. A service's port comes from its registry.
 const FIXED: &[(&str, u16)] = &[
@@ -30,6 +31,7 @@ const FIXED: &[(&str, u16)] = &[
     ("ory-hydra-public", 4444),
     ("ory-hydra-admin", 4445),
     ("frontend-server", 3000),
+    ("openfga", 18080),
 ];
 /// The port of the API mock, which takes every `/api` route when it runs.
 pub const MOCK_PORT: u16 = 4010;
@@ -263,6 +265,58 @@ fn edge(
     }))
 }
 
+/// The seed Job of the OpenFGA chart as a host command: its script, its environment, and the model it mounts.
+/// The script runs unchanged apart from the address and the path of the model.
+fn openfga_seed(objects: &[Value], ports: &BTreeMap<String, u16>, dir: &Path) -> Result<Value> {
+    let job = objects
+        .iter()
+        .find(|o| o["kind"] == "Job" && o["metadata"]["name"] == "openfga-seed")
+        .context("the openfga chart rendered no openfga-seed Job")?;
+    let container = &job["spec"]["template"]["spec"]["containers"][0];
+    let script = container["command"]
+        .as_array()
+        .and_then(|c| c.last())
+        .and_then(Value::as_str)
+        .context("the seed Job has no script")?;
+    let model = config_files(objects, &["openfga-model"])
+        .remove("model.json")
+        .context("the openfga chart rendered no openfga-model")?;
+    fs::write(dir.join("model.json"), model)?;
+    let script = localise(script, ports, dir)?.replace(
+        "/model/model.json",
+        &dir.join("model.json").display().to_string(),
+    );
+    let mut env = Map::new();
+    for e in container["env"].as_array().into_iter().flatten() {
+        let name = e["name"].as_str().context("a seed variable has no name")?;
+        // The key that the cluster reads from a Secret is the preshared key of the local OpenFGA.
+        let value = e["value"].as_str().unwrap_or("dev");
+        env.insert(name.to_string(), Value::String(value.to_string()));
+    }
+    Ok(json!({ "script": script, "env": env }))
+}
+
+/// Runs the OpenFGA seed that `render` took from the chart.
+fn seed_openfga(dir: &Path) -> Result<()> {
+    let seed: Value = serde_json::from_str(&fs::read_to_string(dir.join("openfga-seed.json"))?)?;
+    let mut command = std::process::Command::new("sh");
+    command.args([
+        "-ceu",
+        seed["script"].as_str().context("the seed has no script")?,
+    ]);
+    for (k, v) in seed["env"].as_object().into_iter().flatten() {
+        command.env(k, v.as_str().unwrap_or_default());
+    }
+    let out = command.output().context("cannot run sh")?;
+    if !out.status.success() {
+        bail!(
+            "the OpenFGA seed failed: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        );
+    }
+    Ok(())
+}
+
 /// Renders the configuration of the inner loop into `DIR`, and returns the rendered file names.
 pub fn render(mock: bool) -> Result<Vec<String>> {
     let dir = std::env::current_dir()?.join(DIR);
@@ -303,6 +357,17 @@ pub fn render(mock: bool) -> Result<Vec<String>> {
         fs::write(dir.join(out), localise(body, &ports, &dir)?)?;
         written.push(out.to_string());
     }
+
+    let openfga = objects(&helm_template(
+        "openfga",
+        OPENFGA_CHART,
+        &helm_arguments(&appsets, OPENFGA_CHART, "local")?,
+    )?)?;
+    fs::write(
+        dir.join("openfga-seed.json"),
+        serde_json::to_string_pretty(&openfga_seed(&openfga, &ports, &dir)?)?,
+    )?;
+    written.push("openfga-seed.json".to_string());
 
     let mut routes = Vec::new();
     for entry in fs::read_dir(GATEWAY)? {
@@ -551,6 +616,8 @@ fn project(root: &Path, dir: &Path, ports: &BTreeMap<String, u16>) -> Result<Val
         processes[format!("svc-{service}")] = json!({
             "command": "just server",
             "working_dir": root.join("services").join(&service).display().to_string(),
+            // Every pod binds its admin server on :9090. On one host, each service takes its port plus 1000.
+            "environment": [format!("ADMIN_ADDR=127.0.0.1:{}", port + 1000)],
             "disabled": true,
             "readiness_probe": tcp(port),
         });
@@ -689,6 +756,9 @@ fn start(name: &str) -> Result<()> {
     compose(&dir, &["process", "start", name])?;
     for _ in 0..1200 {
         if port_open(port) {
+            if name == "openfga" {
+                seed_openfga(&dir)?;
+            }
             println!("✓ {name} is up on port {port}");
             return Ok(());
         }
