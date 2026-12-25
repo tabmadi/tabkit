@@ -521,12 +521,10 @@ pub fn local_ca() -> Result<(PathBuf, PathBuf)> {
     Ok((cert, key))
 }
 
-/// The certificate of the edge, from the mkcert CA of the machine.
+/// The certificate of the edge, from the mkcert CA of the machine. It is issued on each start, because a kept one can
+/// come from an earlier CA, and then no client trusts the edge.
 fn certificate(dir: &Path) -> Result<()> {
     let (cert, key) = (dir.join("tls.crt"), dir.join("tls.key"));
-    if cert.is_file() && key.is_file() {
-        return Ok(());
-    }
     local_ca()?;
     let (c, k) = (cert.display().to_string(), key.display().to_string());
     exec::output(
