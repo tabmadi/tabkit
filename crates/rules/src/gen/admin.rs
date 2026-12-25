@@ -384,7 +384,7 @@ fn resource_pages(doc: &Doc<'_>, service: &str, r: &Resource<'_>, pages: &mut Ve
             service: service.to_owned(),
             title: title(&r.name),
             list: call(list),
-            columns: columns(&props(doc, list.response)),
+            columns: columns(&props(doc, page_rows(doc, list.response))),
             add: r.create.as_ref().map(|_| Link {
                 page: format!("{}_new", r.name),
                 title: format!("Add {one}"),
@@ -460,6 +460,21 @@ fn columns(props: &[Prop]) -> Vec<Column> {
             header: f.label,
         })
         .collect()
+}
+
+/// A list answers the page envelope of ADR-0303, so its columns come from the schema of `items`, not from the envelope.
+fn page_rows<'a>(doc: &Doc<'a>, schema: Option<&'a MarkedYaml<'a>>) -> Option<&'a MarkedYaml<'a>> {
+    let field = |node: &'a MarkedYaml<'a>, key: &str| {
+        yaml::pairs(node)
+            .find(|(k, _)| yaml::string(k) == Some(key))
+            .map(|(_, v)| v)
+    };
+    let schema = schema?;
+    if let Some(reference) = field(schema, "$ref").and_then(yaml::text) {
+        let name = reference.rsplit('/').next().unwrap_or_default();
+        return page_rows(doc, doc.schemas.get(name).copied());
+    }
+    field(schema, "properties").and_then(|p| field(p, "items"))
 }
 
 /// The ordered properties of a schema. It follows a `$ref` and unwraps an array to its items.
@@ -594,5 +609,26 @@ mod tests {
         assert_eq!(got[0].name, "price.amount");
         assert_eq!(got[0].label, "Price");
         assert_eq!(got[1].label, "Currency");
+    }
+
+    #[test]
+    fn list_columns_come_from_the_page_items() {
+        fn section<'a, 'b>(node: &'a MarkedYaml<'b>, key: &str) -> Option<&'a MarkedYaml<'b>> {
+            yaml::pairs(node)
+                .find(|(k, _)| yaml::string(k) == Some(key))
+                .map(|(_, v)| v)
+        }
+        let spec = "components:\n  schemas:\n    Product:\n      type: object\n      properties:\n        id: { type: string }\n        name: { type: string }\n    ProductPage:\n      type: object\n      properties:\n        items: { type: array, items: { $ref: '#/components/schemas/Product' } }\n        next_cursor: { type: string }\nlist: { $ref: '#/components/schemas/ProductPage' }\n";
+        let docs = <MarkedYaml as saphyr::LoadableYamlNode>::load_from_str(spec).unwrap();
+        let root = &docs[0];
+        let schemas = section(section(root, "components").unwrap(), "schemas").unwrap();
+        let doc = Doc {
+            schemas: yaml::pairs(schemas)
+                .map(|(k, v)| (yaml::text(k).unwrap(), v))
+                .collect(),
+        };
+        let got = props(&doc, page_rows(&doc, section(root, "list")));
+        let names: Vec<_> = got.iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(names, ["id", "name"]);
     }
 }
