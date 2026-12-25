@@ -103,6 +103,10 @@ pub const RULES: &[(&str, &str)] = &[
     ("adr/header", "An ADR header has every configured field"),
     ("adr/decides", "The Decides line is one sentence"),
     (
+        "adr/decides-list",
+        "The Decides line states a decision, not a list of contents",
+    ),
+    (
         "adr/index",
         "Every ADR has an index row, and every index row has an ADR",
     ),
@@ -115,6 +119,10 @@ pub const RULES: &[(&str, &str)] = &[
         "Every `ADR-NNNN` names an ADR file or a reserved number",
     ),
     ("adr/related", "Every ADR in the Related header exists"),
+    (
+        "adr/related-exact",
+        "The Related header lists each ADR that the body cites, once, and no other",
+    ),
     (
         "adr/registry",
         "An ADR below 1000 has the number and slug of its topic in the ADR register",
@@ -146,6 +154,14 @@ pub const RULES: &[(&str, &str)] = &[
     (
         "docs/security-standing",
         "The security standing has the standard rows and columns, and an allowed value in every cell",
+    ),
+    (
+        "docs/duplicate-paragraph",
+        "A document states each paragraph once",
+    ),
+    (
+        "docs/research-date",
+        "A research note carries the `As of` date of its observation",
     ),
     (
         "docs/forbidden-link",
@@ -226,6 +242,10 @@ pub const RULES: &[(&str, &str)] = &[
     (
         "alert/runbook",
         "Every alert names a runbook that exists in this repo",
+    ),
+    (
+        "alert/description",
+        "Every alert has a description annotation",
     ),
     (
         "alert/severity",
@@ -349,12 +369,24 @@ pub const RULES: &[(&str, &str)] = &[
         "A workflow step calls a `just` recipe and holds no pipeline logic",
     ),
     (
+        "workflow/runner-label",
+        "Every `runs-on` label is offered by the runner config of the repository",
+    ),
+    (
         "image/floating-tag",
         "An image reference does not use a floating tag",
     ),
     (
         "image/unpinned-action",
         "A workflow action does not follow a branch",
+    ),
+    (
+        "image/action-version",
+        "A workflow action pinned by SHA names its version in a comment",
+    ),
+    (
+        "image/digest-pin",
+        "A production values file pins each tagged image by digest",
     ),
     (
         "script/log-vocabulary",

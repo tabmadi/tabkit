@@ -1,6 +1,7 @@
 docs/requirements/checkout.md: requirement/prefix: the header has no `- **Prefix:**` line
 docs/requirements/checkout.md:5: requirement/row: CHK-001 does not use the prefix of the file: `none`
 docs/requirements/checkout.md:5: requirement/untested: CHK-001 has no test that cites it. Write the test, or delete the requirement
+src/billing/requirements.md:8: requirement/untested: ORD-011 has no test that cites it. Write the test, or delete the requirement
 src/empty/requirements.md: requirement/empty: the file holds no requirement
 src/empty/requirements.md:3: requirement/prefix: the prefix `tpl` is not two to four capital letters
 src/orders/orders_test.go:8: requirement/unknown: the test cites ORD-009, which no requirements file defines
@@ -11,4 +12,4 @@ src/orders/requirements.md:10: requirement/row: BIL-004 does not use the prefix 
 src/orders/requirements.md:10: requirement/untested: BIL-004 has no test that cites it. Write the test, or delete the requirement
 src/orders/requirements.md:11: requirement/row: write a requirement as one row: `| ABC-001 | sentence |`
 src/orders/requirements.md:12: requirement/row: ORD-001 is already defined at src/orders/requirements.md:7
-✗ 13 findings in 4 files. `tabkit rules` explains each rule
+✗ 14 findings in 5 files. `tabkit rules` explains each rule

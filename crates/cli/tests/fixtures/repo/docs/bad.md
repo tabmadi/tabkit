@@ -14,3 +14,9 @@ TODO add a check.
 A dash — here.
 
 Is this allowed? <!-- tabkit:allow -->
+
+The exact rule is honest, and it is exactly load-bearing. The `exact` code stays.
+
+This paragraph says one thing, and it says it in more than eight words.
+
+This paragraph says one thing, and it says it in more than eight words.

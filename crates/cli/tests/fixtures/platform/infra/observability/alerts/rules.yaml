@@ -9,3 +9,4 @@ groups:
           severity: critical
         annotations:
           runbook: docs/guide/missing.md
+          description: The target is down.

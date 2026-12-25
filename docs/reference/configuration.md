@@ -40,12 +40,18 @@ cite = "ADR-0111"
 | `workflow/thin` | `paths`, `exempt` |
 | `image/floating-tag` | `paths`, `exempt` |
 | `image/unpinned-action` | `paths` |
+| `image/action-version` | `paths` |
+| `image/digest-pin` | `paths`, `placeholder-tags` |
+| `workflow/runner-label` | `runners`, `paths` |
+| `docs/duplicate-paragraph` | `min-words` |
+| `docs/research-date` | `paths`, `exempt` |
 | `script/log-vocabulary` | `paths`, `exempt` |
 | `frontend/logical-property` | `paths` |
 | `frontend/contrast` | `theme` |
 | `frontend/fixture` | `paths`, `seams`, `sdks` |
 | `sql/pii-tag` | `paths` |
 | `alert/runbook` | `paths`, `annotation` |
+| `alert/description` | `paths`, `annotation` |
 | `alert/severity` | `paths`, `allowed`, `watchdog` |
 | `api/audience` | `specs`, `values` |
 | `api/version-header` | `parameter` |
@@ -81,6 +87,8 @@ cite = "ADR-0111"
 | `gen/admin` | `out-dir`, `specs`, `skip`, `header` |
 | `gen/build-path` | `doc`, `workflows`, `exempt` |
 | `affected` | `global-files`, `global-prefixes`, `runtime-ignore` |
+
+`placeholder-tags` of `image/digest-pin` lists the tags of an image that no release has promoted. The default is the commit SHA of forty zeros. `runners` of `workflow/runner-label` lists the runner configs, by default `infra/runner/*.nix`. Without a runner config, the rule does nothing.
 
 A generator writes nothing until its first key is set: `rules-path`, `output`, `source`, `out-dir`, or `doc`.
 

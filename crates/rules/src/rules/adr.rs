@@ -84,6 +84,7 @@ pub fn check(ctx: &Ctx<'_>) -> Vec<Finding> {
         if !cfg.sections_exempt.contains(id) {
             out.extend(sections(path, doc, &cfg.sections));
         }
+        out.extend(related_exact(ctx, id, path, doc));
         if let Some((line, _)) = doc.header.get("related") {
             for m in doc.mentions.iter().filter(|m| m.line == *line) {
                 if let Some(num) = local(m.id.as_str(), &m.before, &cfg.foreign)
@@ -134,6 +135,96 @@ pub fn check(ctx: &Ctx<'_>) -> Vec<Finding> {
     }
     out.extend(references(ctx, &set));
     out.extend(registry(ctx, &set));
+    out
+}
+
+/// `adr/related-exact`: the Related line lists each ADR that the rest of the ADR cites, once, and no other ADR. A
+/// citation is an `ADR-NNNN` mention or a link to an ADR file, with or without an anchor.
+fn related_exact(ctx: &Ctx<'_>, id: &str, path: &str, doc: &Doc) -> Vec<Finding> {
+    const RULE: &str = "adr/related-exact";
+    if !ctx.cfg.enabled(RULE) {
+        return Vec::new();
+    }
+    let foreign = &ctx.cfg.adr.foreign;
+    let related_line = doc.header.get("related").map(|(line, _)| *line);
+    let dir = path.rsplit_once('/').map_or("", |(d, _)| d);
+    let linked = |l: &tabkit_core::markdown::Link| -> Option<String> {
+        let name = l.resolved.strip_prefix(dir)?.strip_prefix('/')?;
+        let num = name.get(..4).filter(|n| NUMBER.is_match(n))?;
+        (name.as_bytes().get(4) == Some(&b'-') && name.ends_with(".md")).then(|| num.to_owned())
+    };
+    let mut listed: Vec<String> = Vec::new();
+    let mut cited: BTreeSet<String> = BTreeSet::new();
+    for m in &doc.mentions {
+        let Some(num) = local(&m.id, &m.before, foreign) else {
+            continue;
+        };
+        if Some(m.line) == related_line {
+            listed.push(num.to_owned());
+        } else if num != id {
+            cited.insert(num.to_owned());
+        }
+    }
+    for l in &doc.links {
+        if Some(l.line) == related_line {
+            continue;
+        }
+        if let Some(num) = linked(l).filter(|n| n != id) {
+            cited.insert(num);
+        }
+    }
+    let mut out = Vec::new();
+    let Some(line) = related_line else {
+        if !cited.is_empty() {
+            let list: Vec<String> = cited.iter().map(|n| format!("ADR-{n}")).collect();
+            out.push(Finding::new(
+                path,
+                0,
+                RULE,
+                format!(
+                    "the body cites {}, and the header has no Related line",
+                    list.join(", ")
+                ),
+            ));
+        }
+        return out;
+    };
+    let mut seen = BTreeSet::new();
+    for num in &listed {
+        if !seen.insert(num.as_str()) {
+            out.push(Finding::new(
+                path,
+                line,
+                RULE,
+                format!("Related lists ADR-{num} twice"),
+            ));
+        }
+        if num == id {
+            out.push(Finding::new(
+                path,
+                line,
+                RULE,
+                "Related lists the ADR itself",
+            ));
+        } else if !cited.contains(num) {
+            out.push(Finding::new(
+                path,
+                line,
+                RULE,
+                format!(
+                    "Related lists ADR-{num}, which the body does not cite. Cite it, or remove it"
+                ),
+            ));
+        }
+    }
+    for num in cited.iter().filter(|n| !seen.contains(n.as_str())) {
+        out.push(Finding::new(
+            path,
+            line,
+            RULE,
+            format!("the body cites ADR-{num}, which Related does not list"),
+        ));
+    }
     out
 }
 
@@ -200,7 +291,31 @@ fn header(path: &str, doc: &Doc, fields: &[String]) -> Vec<Finding> {
             "the Decides line has more than one sentence",
         ));
     }
+    if let Some((line, decides)) = doc.header.get("decides")
+        && is_list(decides)
+    {
+        out.push(Finding::new(
+            path,
+            *line,
+            "adr/decides-list",
+            "the Decides line lists contents. State the decision as a sentence with a verb",
+        ));
+    }
     out
+}
+
+/// A Decides line is a list of contents when it has three or more items of at most three words each, such as
+/// `The git hooks, commit checks, labels, and CI gate.`
+fn is_list(decides: &str) -> bool {
+    let mut items: Vec<&str> = trim(decides).split(',').map(str::trim).collect();
+    if let Some(last) = items.pop() {
+        let last = last
+            .strip_prefix("and ")
+            .or_else(|| last.strip_prefix("or "))
+            .unwrap_or(last);
+        items.extend(last.split(" and ").flat_map(|i| i.split(" or ")));
+    }
+    items.len() >= 3 && items.iter().all(|i| i.split_whitespace().count() <= 3)
 }
 
 fn sections(path: &str, doc: &Doc, order: &[String]) -> Vec<Finding> {
@@ -272,4 +387,24 @@ fn local<'m>(id: &'m str, before: &str, foreign: &[String]) -> Option<&'m str> {
 
 fn trim(s: &str) -> &str {
     s.trim().trim_end_matches('.')
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_list;
+
+    #[test]
+    fn decides_lists() {
+        assert!(is_list(
+            "The git hooks, commit checks, secret scan, issue conventions, labels, and CI gate."
+        ));
+        assert!(is_list("Go, Bun and Nix."));
+        assert!(!is_list("One rule holds."));
+        assert!(!is_list(
+            "Each service owns its schema, its migrations, and its database role."
+        ));
+        assert!(!is_list(
+            "One repository-wide CalVer line derived from Conventional Commits, with SemVer reserved for anything published."
+        ));
+    }
 }

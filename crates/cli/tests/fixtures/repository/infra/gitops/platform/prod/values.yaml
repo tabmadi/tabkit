@@ -1,0 +1,8 @@
+admin:
+  image:
+    repository: registry.test/admin
+    tag: "0000000000000000000000000000000000000000"
+    digest: ""
+proxy:
+  image:
+    tag: v1.2.3

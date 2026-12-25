@@ -1,6 +1,7 @@
 # ADR-1200: Platform commands
 
 - **Status:** Accepted
+- **Related:** [ADR-0112](0112-release-and-versioning.md), [ADR-2200](2200-architecture.md)
 - **Decides:** The platform commands ship as the `tabkit-ops` binary in the `tabkit-platform` package, and a project holds only its data and its own logic.
 
 ## Context

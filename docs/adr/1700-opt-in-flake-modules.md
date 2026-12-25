@@ -1,6 +1,7 @@
 # ADR-1700: Opt-in flake modules
 
 - **Status:** Accepted
+- **Related:** [ADR-0000](0000-foundations.md), [ADR-1500](1500-module.md), [ADR-2100](2100-shell-module.md), [ADR-2400](2400-go-module.md)
 - **Decides:** Nix code that only some repos share ships as an opt-in flake-parts module, with a check that runs it on a fixture.
 
 ## Context

@@ -12,6 +12,8 @@ use crate::simple::Prose;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UnitKind {
     Paragraph,
+    /// A list item, or a paragraph inside one.
+    Item,
     Heading,
     Cell,
 }
@@ -269,7 +271,11 @@ fn units(text: &str) -> Vec<Unit> {
     for (event, range) in Parser::new_ext(text, opts).into_offset_iter() {
         let line = line_of(range.start);
         match event {
-            Event::Start(Tag::Paragraph | Tag::Item) => b.open(UnitKind::Paragraph),
+            Event::Start(Tag::List(_)) => b.lists += 1,
+            Event::End(TagEnd::List(_)) => b.lists -= 1,
+            Event::Start(Tag::Item) => b.open(UnitKind::Item),
+            Event::Start(Tag::Paragraph) if b.lists > 0 => b.open(UnitKind::Item),
+            Event::Start(Tag::Paragraph) => b.open(UnitKind::Paragraph),
             Event::Start(Tag::Heading { .. }) => b.open(UnitKind::Heading),
             Event::Start(Tag::TableCell) => b.open(UnitKind::Cell),
             Event::End(
@@ -301,6 +307,8 @@ struct Builder {
     /// The text position where each open link starts.
     links: Vec<usize>,
     skip: usize,
+    /// The depth of open lists.
+    lists: usize,
 }
 
 impl Builder {
@@ -364,7 +372,7 @@ mod tests {
             (UnitKind::Paragraph, "A bold x and x link.".into())
         );
         assert!(texts.contains(&(UnitKind::Cell, "two".into())));
-        assert!(texts.contains(&(UnitKind::Paragraph, "Step one.".into())));
+        assert!(texts.contains(&(UnitKind::Item, "Step one.".into())));
         assert_eq!(doc.units[1].prose.first_line(), 3);
     }
 

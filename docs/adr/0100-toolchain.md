@@ -1,6 +1,7 @@
 # ADR-0100: Toolchain
 
 - **Status:** Accepted
+- **Related:** [ADR-0001](0001-documentation-conventions.md), [ADR-1500](1500-module.md)
 - **Decides:** Nix pins every tool and runs every check through this repo's own module, `just` runs every task, and Zed is the supported editor.
 
 ## Context
@@ -66,7 +67,7 @@ Nix decides what is installed, and `just` decides what runs.
 | `test` | Runs the unit and fixture tests, and evaluates every output of the flake |
 | `bless` | Writes the expected fixture output again after a deliberate change |
 | `check` | Runs `lint` and `test`. It is the fast gate before a change is finished |
-| `ci` | Runs `nix flake check`. It is exactly what CI runs |
+| `ci` | Runs `nix flake check`, the same gate that CI runs |
 
 A recipe that calls a tool stops outside the dev shell, so no tool comes from `$PATH`.
 

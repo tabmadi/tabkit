@@ -1,12 +1,17 @@
+.github/workflows/build.yml:4: workflow/runner-label: `runs-on: heavy` names a label that no runner config offers: ubuntu-24.04
 .github/workflows/build.yml:6: image/unpinned-action: `actions/checkout@main` can move: pin the commit SHA, with the version in a comment [ADR-0111]
 .github/workflows/build.yml:7: image/unpinned-action: `actions/cache@v6.1.0` can move: pin the commit SHA, with the version in a comment [ADR-0111]
-.github/workflows/build.yml:10: workflow/thin: `curl example.test` is logic. Move it into a `just` recipe
-.github/workflows/build.yml:14: workflow/thin: `nix develop --command go test` is logic. Move it into a `just` recipe
+.github/workflows/build.yml:9: image/action-version: `actions/download-artifact` is pinned by SHA with no version comment. Add `# vX.Y.Z` after it [ADR-0111]
+.github/workflows/build.yml:11: workflow/thin: `curl example.test` is logic. Move it into a `just` recipe
+.github/workflows/build.yml:15: workflow/thin: `nix develop --command go test` is logic. Move it into a `just` recipe
+docs/research/undated.md: docs/research-date: the header has no `**As of:** YYYY-MM-DD` line with the date of the observation
 go.mod:3: version/sync: Go line 1.26 differs from 1.27 in `flake.nix`
+infra/gitops/platform/prod/values.yaml:8: image/digest-pin: the image tag `v1.2.3` has no digest. Production pins each image by digest [ADR-0111]
+infra/gitops/services/prod/values/api.yaml:3: image/digest-pin: the image tag `2026.12.1` has no digest. Production pins each image by digest [ADR-0111]
 justfile:5: just/doc-comment: recipe `bad` has no doc comment
 pyproject.toml:2: version/sync: Python line 3.14 differs from 3.15 in `flake.nix`
 scripts/run.sh:2: comment/workaround: the marker is neither `Workaround for <name> <version> in <path>:` nor `Workaround for <name>, checked <YYYY-MM>:`
 scripts/run.sh:3: comment/workaround: cosign is pinned to another version than 0.0.1 in pins.toml
 scripts/run.sh:4: script/log-vocabulary: bare status output: use the helpers of the log library
 services/api/Dockerfile:1: image/floating-tag: floating tag `:latest`: pin a version or a digest [ADR-0111]
-✗ 11 findings in 6 files. `tabkit rules` explains each rule
+✗ 16 findings in 9 files. `tabkit rules` explains each rule

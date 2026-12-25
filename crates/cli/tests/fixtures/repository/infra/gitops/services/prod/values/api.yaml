@@ -1,0 +1,9 @@
+image:
+  repository: registry.test/api
+  tag: "2026.12.1"
+  digest: ""
+worker:
+  image:
+    repository: registry.test/api-worker
+    tag: "2026.12.1"
+    digest: "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"

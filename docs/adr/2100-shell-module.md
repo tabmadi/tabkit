@@ -1,6 +1,7 @@
 # ADR-2100: Shell module
 
 - **Status:** Accepted
+- **Related:** [ADR-1500](1500-module.md), [ADR-1700](1700-opt-in-flake-modules.md)
 - **Decides:** The opt-in `shell` module adds shfmt, shellcheck, and a format hook for a repo that keeps shell scripts.
 
 ## Context

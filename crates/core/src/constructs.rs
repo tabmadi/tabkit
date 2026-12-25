@@ -41,13 +41,13 @@ static CONSTRUCTS: LazyLock<Vec<Construct>> = LazyLock::new(|| {
         c(
             "construct/intensifier",
             Document,
-            r"(?i)\b(very|really|quite|actually|simply|just|obviously|clearly|of course)\b",
+            r"(?i)\b(very|really|quite|actually|simply|just|obviously|clearly|of course|exact|exactly|honest|honestly|load-bearing)\b",
             intensifier,
         ),
         c(
             "construct/intensifier",
             Comment,
-            r"(?i)\b(very|really|quite|obviously|of course)\b",
+            r"(?i)\b(very|really|quite|obviously|of course|honest|honestly|load-bearing)\b",
             intensifier,
         ),
         c(
@@ -145,11 +145,24 @@ mod tests {
             ["construct/planned-work"]
         );
         assert!(rules(Scope::Document, "We adjust the justification.").is_empty());
+        for word in ["exact", "exactly", "honest", "honestly", "load-bearing"] {
+            assert_eq!(
+                rules(Scope::Document, &format!("The {word} rule.")),
+                ["construct/intensifier"],
+                "{word}"
+            );
+        }
+        assert!(rules(Scope::Document, "The rule is exacting.").is_empty());
     }
 
     #[test]
     fn comments_keep_code_words() {
         assert!(rules(Scope::Comment, "It just returns the cached value.").is_empty());
+        assert!(rules(Scope::Comment, "It runs exactly once.").is_empty());
+        assert_eq!(
+            rules(Scope::Comment, "The load-bearing check."),
+            ["construct/intensifier"]
+        );
         assert_eq!(
             rules(Scope::Comment, "It is very slow."),
             ["construct/intensifier"]

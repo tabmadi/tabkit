@@ -1,6 +1,7 @@
 # ADR-1800: Self-hosted machines
 
 - **Status:** Accepted
+- **Related:** [ADR-1600](1600-nixos-modules.md), [ADR-1700](1700-opt-in-flake-modules.md)
 - **Decides:** A machine runs its services on the host, with the server base and the deploy of tabkit, and a test proves each refusal.
 
 ## Context

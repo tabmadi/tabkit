@@ -1,6 +1,7 @@
 # ADR-2200: Architecture
 
 - **Status:** Accepted
+- **Related:** [ADR-0000](0000-foundations.md), [ADR-0001](0001-documentation-conventions.md), [ADR-1100](1100-scope.md)
 - **Decides:** tabkit is one Rust binary that parses a repository once into a model and runs built-in rules with stable IDs over it.
 
 ## Context
@@ -37,7 +38,7 @@ Each source file in a known language becomes comment blocks. Strings, heredocs, 
 
 **The output is one finding per line**, as `path:line: rule: message`, with the citation of the rule at the end when the config sets one. The exit code is 0 for no finding, 1 for a finding, and 2 for an error.
 
-**Each rule has a fixture.** `tests/fixtures/<name>/` is a small repository that breaks rules on purpose, and `<name>.expected` holds the exact output. `just bless` writes it again after a deliberate change.
+**Each rule has a fixture.** `tests/fixtures/<name>/` is a small repository that breaks rules on purpose, and `<name>.expected` holds the full output. `just bless` writes it again after a deliberate change.
 
 ## Consequences
 
@@ -48,4 +49,4 @@ A rule that only one repository needs is still code in tabkit. When it is too na
 - Every rule has an ID of the form `<group>/<name>` and a row in `rules::RULES`.
 - A rule reads the repository model. It runs another program only as [ADR-1100](1100-scope.md) allows.
 - A rule never repeats a check of another linter of the toolchain.
-- Every rule has a case in a fixture, and the fixture output is exact. `(CI: test)`
+- Every rule has a case in a fixture, and the test compares the full fixture output. `(CI: test)`

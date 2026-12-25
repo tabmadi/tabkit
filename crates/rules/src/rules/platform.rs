@@ -15,6 +15,7 @@ use tabkit_core::yaml;
 const PII: &str = "sql/pii-tag";
 const SEVERITY: &str = "alert/severity";
 const RUNBOOK: &str = "alert/runbook";
+const DESCRIPTION: &str = "alert/description";
 const AUDIENCE: &str = "api/audience";
 const PREFIXES: &str = "api/prefixes";
 const VERSION: &str = "api/version-header";
@@ -33,6 +34,7 @@ pub fn check(ctx: &Ctx<'_>) -> Result<Vec<Finding>> {
     let mut out = pii(ctx)?;
     out.extend(severity(ctx)?);
     out.extend(runbook(ctx)?);
+    out.extend(description(ctx)?);
     out.extend(api(ctx)?);
     out.extend(edge(ctx)?);
     out.extend(naming(ctx)?);
@@ -255,6 +257,49 @@ fn runbook_path(target: &str) -> &str {
         Some((_, rest)) => rest.split_once('/').map_or(rest, |(_, path)| path),
         None => clean.trim_start_matches("./"),
     }
+}
+
+/// Every alert has a description that tells the person on call what broke.
+fn description(ctx: &Ctx<'_>) -> Result<Vec<Finding>> {
+    if !ctx.cfg.enabled(DESCRIPTION) {
+        return Ok(Vec::new());
+    }
+    let paths = ctx.paths(DESCRIPTION, "paths", &["infra/observability/alerts/*.yaml"])?;
+    let annotation = one(ctx, DESCRIPTION, "annotation", "description")?;
+    let mut out = Vec::new();
+    for path in ctx.repo.files.iter().filter(|f| paths.matches(f)) {
+        let source = ctx
+            .repo
+            .read(path)
+            .with_context(|| format!("read {path}"))?;
+        let docs = match yaml::load(&source) {
+            Ok(docs) => docs,
+            Err(e) => {
+                out.push(Finding::new(path, 0, DESCRIPTION, format!("parse: {e}")));
+                continue;
+            }
+        };
+        let Some(doc) = docs.first() else {
+            continue;
+        };
+        for group in get(doc, "groups").map_or(&[][..], yaml::items) {
+            for rule in get(group, "rules").map_or(&[][..], yaml::items) {
+                let alert = text(rule, "alert");
+                if alert.is_empty() {
+                    continue;
+                }
+                let value = get(rule, "annotations")
+                    .map(|a| text(a, &annotation))
+                    .unwrap_or_default();
+                if value.trim().is_empty() {
+                    let line = get(rule, "alert").map_or(0, |n| n.span.start.line());
+                    let message = format!("{alert} has no `{annotation}` annotation");
+                    out.push(Finding::new(path, line, DESCRIPTION, message));
+                }
+            }
+        }
+    }
+    Ok(out)
 }
 
 /// Every alert names a runbook that exists in this repo.

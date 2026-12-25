@@ -1,6 +1,7 @@
 # ADR-1400: Egress proxy
 
 - **Status:** Accepted
+- **Related:** [ADR-1300](1300-network-egress.md), [ADR-1600](1600-nixos-modules.md)
 - **Decides:** Clients read one `http://` CONNECT proxy, a site proxy is Squid, and a link over a public network is kernel WireGuard.
 
 ## Context

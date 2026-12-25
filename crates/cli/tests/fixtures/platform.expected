@@ -50,6 +50,7 @@ infra/helm/platform/resource-governance/values.yaml: kube/resource-governance: p
 infra/helm/platform/resource-governance/values.yaml: kube/resource-governance: platform: summed requests.cpu is 8.00 cores, cap is 1.00 cores. Pods would be rejected
 infra/helm/service: edge/strip-headers: route: forward-auth route without strip-identity-headers
 infra/observability/alerts/rules.yaml: alert/severity: no Watchdog rule. Nothing detects a dead alerting pipeline
+infra/observability/alerts/rules.yaml:4: alert/description: NoSeverity has no `description` annotation
 infra/observability/alerts/rules.yaml:4: alert/runbook: NoSeverity names no runbook
 infra/observability/alerts/rules.yaml:4: alert/severity: NoSeverity has no severity
 infra/observability/alerts/rules.yaml:6: alert/runbook: BadSeverity names `docs/guide/missing.md`, which is not a file of this repo
@@ -105,4 +106,4 @@ services/orders/migrations/1_a.sql: sql/pii-tag: orders:t.note is tagged pii:bog
 services/orders/openapi.yaml: api/prefixes: routes `shared` at the edge but its spec has no /shared path
 services/orders/openapi.yaml: api/version-header: `GET /orders` is on the edge and does not declare `#/components/parameters/ApiVersion`
 services/orders/openapi.yaml:10: money/spec: `price` is a monetary property but is type: number, not $ref: Money
-✗ 107 findings in 43 files. `tabkit rules` explains each rule
+✗ 108 findings in 43 files. `tabkit rules` explains each rule

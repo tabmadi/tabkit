@@ -7,8 +7,11 @@ use anyhow::{Context, Result, bail};
 use regex::Regex;
 use serde_json::Value;
 
+use saphyr::{MarkedYaml, YamlData};
+
 use super::Ctx;
 use tabkit_core::finding::Finding;
+use tabkit_core::yaml;
 
 static FLOATING: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(:latest|:stable|:main)([^A-Za-z0-9_.-]|$)").expect("a built-in pattern compiles")
@@ -17,6 +20,8 @@ static FLOATING: LazyLock<Regex> = LazyLock::new(|| {
 static ACTION: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"uses: ([A-Za-z0-9_.-]+/[^@\s]+)@([^\s#]+)").expect("a built-in pattern compiles")
 });
+static VERSION_COMMENT: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"#\s*v?\d+(\.\d+)*\b").expect("a built-in pattern compiles"));
 static SHA: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^[0-9a-f]{40}$").expect("a built-in pattern compiles"));
 static BARE_STATUS: LazyLock<Regex> = LazyLock::new(|| {
@@ -38,6 +43,7 @@ static PYPROJECT_PYTHON: LazyLock<Regex> = LazyLock::new(|| {
 
 pub fn check(ctx: &Ctx<'_>) -> Result<Vec<Finding>> {
     let mut out = images(ctx)?;
+    out.extend(digest_pins(ctx)?);
     out.extend(log_vocabulary(ctx)?);
     out.extend(version_sync(ctx));
     out.extend(just_doc_comments(ctx)?);
@@ -47,6 +53,7 @@ pub fn check(ctx: &Ctx<'_>) -> Result<Vec<Finding>> {
 fn images(ctx: &Ctx<'_>) -> Result<Vec<Finding>> {
     const TAG: &str = "image/floating-tag";
     const USES: &str = "image/unpinned-action";
+    const COMMENT: &str = "image/action-version";
     let tag_paths = ctx.paths(
         TAG,
         "paths",
@@ -70,11 +77,21 @@ fn images(ctx: &Ctx<'_>) -> Result<Vec<Finding>> {
             ".github/actions/**",
         ],
     )?;
+    let comment_paths = ctx.paths(
+        COMMENT,
+        "paths",
+        &[
+            ".github/workflows/**",
+            ".forgejo/workflows/**",
+            ".github/actions/**",
+        ],
+    )?;
     let mut out = Vec::new();
     for path in ctx.files() {
         let tags = ctx.cfg.enabled(TAG) && tag_paths.matches(path) && !tag_exempt.matches(path);
         let uses = ctx.cfg.enabled(USES) && use_paths.matches(path);
-        if !tags && !uses {
+        let comments = ctx.cfg.enabled(COMMENT) && comment_paths.matches(path);
+        if !tags && !uses && !comments {
             continue;
         }
         let Some(text) = ctx.repo.read(path) else {
@@ -85,19 +102,100 @@ fn images(ctx: &Ctx<'_>) -> Result<Vec<Finding>> {
                 let message = format!("floating tag `{}`: pin a version or a digest", &m[1]);
                 out.push(Finding::new(path, i + 1, TAG, message));
             }
-            if uses
-                && let Some(m) = ACTION.captures(line)
-                && !SHA.is_match(&m[2])
-            {
+            let Some(m) = ACTION.captures(line) else {
+                continue;
+            };
+            let end = m.get(0).map_or(line.len(), |g| g.end());
+            if !SHA.is_match(&m[2]) {
+                if uses {
+                    let message = format!(
+                        "`{}@{}` can move: pin the commit SHA, with the version in a comment",
+                        &m[1], &m[2]
+                    );
+                    out.push(Finding::new(path, i + 1, USES, message));
+                }
+            } else if comments && !VERSION_COMMENT.is_match(&line[end..]) {
                 let message = format!(
-                    "`{}@{}` can move: pin the commit SHA, with the version in a comment",
-                    &m[1], &m[2]
+                    "`{}` is pinned by SHA with no version comment. Add `# vX.Y.Z` after it",
+                    &m[1]
                 );
-                out.push(Finding::new(path, i + 1, USES, message));
+                out.push(Finding::new(path, i + 1, COMMENT, message));
             }
         }
     }
     Ok(out)
+}
+
+/// `image/digest-pin`: in a production values file, an image with a tag has a digest. The tag of an image that no
+/// release has promoted yet is a placeholder, and the rule skips it.
+fn digest_pins(ctx: &Ctx<'_>) -> Result<Vec<Finding>> {
+    const RULE: &str = "image/digest-pin";
+    if !ctx.cfg.enabled(RULE) {
+        return Ok(Vec::new());
+    }
+    let paths = ctx.paths(
+        RULE,
+        "paths",
+        &[
+            "infra/gitops/services/prod/**/*.{yaml,yml}",
+            "infra/gitops/platform/prod/*.{yaml,yml}",
+        ],
+    )?;
+    let placeholders = ctx.cfg.option_strings(
+        RULE,
+        "placeholder-tags",
+        &["0000000000000000000000000000000000000000"],
+    )?;
+    let mut out = Vec::new();
+    for path in ctx.files().filter(|f| paths.matches(f)) {
+        let Some(text) = ctx.repo.read(path) else {
+            continue;
+        };
+        let docs = match yaml::load(&text) {
+            Ok(docs) => docs,
+            Err(e) => {
+                out.push(Finding::new(path, 0, RULE, format!("parse: {e}")));
+                continue;
+            }
+        };
+        let mut visit = |node: &MarkedYaml<'_>| {
+            let field = |key: &str| {
+                yaml::pairs(node)
+                    .find(|(k, _)| yaml::string(k) == Some(key))
+                    .map(|(_, v)| v)
+            };
+            let Some(tag) = field("tag") else {
+                return;
+            };
+            let value = yaml::text(tag).unwrap_or_default();
+            if value.is_empty() || placeholders.contains(&value) {
+                return;
+            }
+            if field("digest")
+                .and_then(yaml::text)
+                .is_none_or(|d| d.is_empty())
+            {
+                let message = format!(
+                    "the image tag `{value}` has no digest. Production pins each image by digest"
+                );
+                out.push(Finding::new(path, tag.span.start.line(), RULE, message));
+            }
+        };
+        for doc in &docs {
+            walk_maps(doc, &mut visit);
+        }
+    }
+    Ok(out)
+}
+
+/// Calls `visit` with every mapping in a YAML tree.
+fn walk_maps<'a, 'b>(node: &'a MarkedYaml<'b>, visit: &mut impl FnMut(&'a MarkedYaml<'b>)) {
+    if matches!(node.data, YamlData::Mapping(_)) {
+        visit(node);
+    }
+    for child in yaml::children(node) {
+        walk_maps(child, visit);
+    }
 }
 
 fn log_vocabulary(ctx: &Ctx<'_>) -> Result<Vec<Finding>> {

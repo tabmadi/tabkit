@@ -1,6 +1,7 @@
 # ADR-1300: Network egress
 
 - **Status:** Accepted
+- **Related:** [ADR-1400](1400-egress-proxy.md), [ADR-2300](2300-binary-cache.md)
 - **Decides:** Machines read internal mirrors at four egress levels, and one file per machine holds the egress settings.
 
 ## Context

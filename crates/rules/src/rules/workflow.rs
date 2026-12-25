@@ -1,5 +1,7 @@
-//! `workflow/thin`: a workflow step calls a `just` recipe, and pipeline logic stays out of YAML.
+//! `workflow/thin`: a workflow step calls a `just` recipe, and pipeline logic stays out of YAML. `workflow/runner-label`:
+//! a job runs on a label that the runners of the repository offer.
 
+use std::collections::BTreeSet;
 use std::sync::LazyLock;
 
 use anyhow::{Context, Result};
@@ -18,7 +20,83 @@ static THIN_STEP: LazyLock<Regex> = LazyLock::new(|| {
         .expect("a built-in pattern compiles")
 });
 
+/// A label in a runner config, such as `"ubuntu-26.04:host"` or `"heavy:docker://node:24"`.
+static RUNNER_LABEL: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#""([A-Za-z0-9._-]+):(?:host|docker|lxc)\b[^"]*""#)
+        .expect("a built-in pattern compiles")
+});
+
 pub fn check(ctx: &Ctx<'_>) -> Result<Vec<Finding>> {
+    let mut out = thin(ctx)?;
+    out.extend(runner_labels(ctx)?);
+    Ok(out)
+}
+
+/// `workflow/runner-label`: when the repository defines its own runners, every `runs-on` label of a workflow is a
+/// label that the runner config offers.
+fn runner_labels(ctx: &Ctx<'_>) -> Result<Vec<Finding>> {
+    const LABEL: &str = "workflow/runner-label";
+    if !ctx.cfg.enabled(LABEL) {
+        return Ok(Vec::new());
+    }
+    let configs = ctx.paths(LABEL, "runners", &["infra/runner/*.nix"])?;
+    let mut offered = BTreeSet::new();
+    for path in ctx.files().filter(|f| configs.matches(f)) {
+        if let Some(text) = ctx.repo.read(path) {
+            offered.extend(RUNNER_LABEL.captures_iter(&text).map(|c| c[1].to_owned()));
+        }
+    }
+    if offered.is_empty() {
+        return Ok(Vec::new());
+    }
+    let paths = ctx.paths(
+        LABEL,
+        "paths",
+        &[
+            ".github/workflows/*.{yml,yaml}",
+            ".forgejo/workflows/*.{yml,yaml}",
+        ],
+    )?;
+    let mut out = Vec::new();
+    for path in ctx.files().filter(|f| paths.matches(f)) {
+        let Some(text) = ctx.repo.read(path) else {
+            continue;
+        };
+        let docs = yaml::load(&text).with_context(|| format!("parse {path}"))?;
+        for doc in &docs {
+            for (_, job) in yaml::pairs(doc)
+                .filter(|(k, _)| yaml::string(k) == Some("jobs"))
+                .flat_map(|(_, jobs)| yaml::pairs(jobs))
+            {
+                let Some((_, runs_on)) =
+                    yaml::pairs(job).find(|(k, _)| yaml::string(k) == Some("runs-on"))
+                else {
+                    continue;
+                };
+                let labels: Vec<&MarkedYaml<'_>> = match yaml::string(runs_on) {
+                    Some(_) => vec![runs_on],
+                    None => yaml::items(runs_on).iter().collect(),
+                };
+                for label in labels {
+                    let Some(name) = yaml::string(label) else {
+                        continue;
+                    };
+                    if name.contains("${{") || offered.contains(name) {
+                        continue;
+                    }
+                    let message = format!(
+                        "`runs-on: {name}` names a label that no runner config offers: {}",
+                        offered.iter().cloned().collect::<Vec<_>>().join(", ")
+                    );
+                    out.push(Finding::new(path, label.span.start.line(), LABEL, message));
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
+fn thin(ctx: &Ctx<'_>) -> Result<Vec<Finding>> {
     if !ctx.cfg.enabled(RULE) {
         return Ok(Vec::new());
     }

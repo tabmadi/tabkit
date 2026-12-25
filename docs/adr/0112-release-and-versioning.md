@@ -1,6 +1,7 @@
 # ADR-0112: Releases
 
 - **Status:** Accepted
+- **Related:** [ADR-0000](0000-foundations.md), [ADR-0100](0100-toolchain.md)
 - **Decides:** Every version is 0.y.z with a plain tag, any release may break a repository, and a repository pins a tag in its flake input.
 
 ## Context

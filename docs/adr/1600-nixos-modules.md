@@ -1,6 +1,7 @@
 # ADR-1600: NixOS modules
 
 - **Status:** Accepted
+- **Related:** [ADR-0000](0000-foundations.md), [ADR-1300](1300-network-egress.md), [ADR-1400](1400-egress-proxy.md), [ADR-1500](1500-module.md)
 - **Decides:** tabkit ships opt-in NixOS modules for the machines that a repo runs, and a nixosTest in CI proves each refusal of each module.
 
 ## Context

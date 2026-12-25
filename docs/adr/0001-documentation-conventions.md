@@ -1,6 +1,7 @@
 # ADR-0001: Documentation conventions
 
 - **Status:** Accepted
+- **Related:** [ADR-0100](0100-toolchain.md)
 - **Decides:** The writing rules for every text in the repo: Simple English on the ASD-STE100 model.
 
 ## Context

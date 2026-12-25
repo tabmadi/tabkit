@@ -268,17 +268,17 @@ The `tabkit` binary is in the dev shell of every repo that imports the module.
 | `construct` | Intensifiers, hedges, meta-commentary, chronology, status words, planned work, and dated headings |
 | `char` | The em dash, en dash, ellipsis, and curly quotes, in every text file |
 | `comment` | Block length, paragraphs, commented-out code, author lines, banners, uncited `TODO`s, and doc comments that restate the name |
-| `adr` | The header, the one-sentence Decides line, the index, references, Related, the section order, the ADR number register, and the adoption, deferral, and tool registers |
-| `docs` | Genre directories, the docs root, repeated filenames, single-file directories, untracked links, documents that repeat the ADR set, and the security standing |
-| `requirement` | In `requirements.md` and `docs/requirements/`: the prefix, the row form, the EARS keyword, and an ID that a test cites. The rules act only when a requirements file exists |
+| `adr` | The header, the one-sentence Decides line, the index, references, Related, the section order, the ADR number register, and the adoption, deferral, and tool registers. The Decides line is not a list of contents. Related lists the ADRs that the body cites, and no other |
+| `docs` | Genre directories, the docs root, repeated filenames, single-file directories, untracked links, documents that repeat the ADR set, and the security standing. A document has no repeated paragraph, and a research note has its date |
+| `requirement` | In `requirements.md` and `docs/requirements/`: the prefix, the row form, the EARS keyword, and an ID that a test cites. A test cites an ID in its name, a subtest or case name, the comment directly above it, its title, or a Playwright tag. The rules act only when a requirements file exists |
 | `annotation` | A `(CI: <task>)` annotation names a recipe in `justfile` |
 | `frontend` | Message catalogues agree, classes are direction-neutral, tokens meet WCAG contrast, and fixtures are typed against an SDK |
-| `sql`, `alert`, `api`, `edge`, `naming` | Personal-data tags, alert severities, API audience, prefixes, and the version header, edge access rules, and resource names |
+| `sql`, `alert`, `api`, `edge`, `naming` | Personal-data tags, alert severities and descriptions, API audience, prefixes, and the version header, edge access rules, and resource names |
 | `helm`, `gitops`, `service`, `project` | Chart versions, environment overlays, the artifacts of each service, and the identity of a copied project |
 | `go`, `money` | Go call layout, one Go module, Temporal activity registration, declared service dependencies, and the money type in specs, Go, and TypeScript |
 | `kube` | Rendered workloads fit the limit ranges and quotas of their namespaces |
-| `workflow` | A workflow step calls a `just` recipe and holds no pipeline logic |
-| `image` | An image reference or a workflow action does not float |
+| `workflow` | A workflow step calls a `just` recipe and holds no pipeline logic, and a job runs on a label that the runner config offers |
+| `image` | An image reference or a workflow action does not float. A production values file pins each image by digest, and an action pin names its version |
 | `script` | A script prints status through its log library |
 | `version` | `flake.nix` and `go.mod` or `pyproject.toml` name the same version line |
 | `just` | Every public recipe has a doc comment |

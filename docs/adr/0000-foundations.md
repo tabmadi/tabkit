@@ -1,6 +1,7 @@
 # ADR-0000: Foundations
 
 - **Status:** Accepted
+- **Related:** [ADR-0100](0100-toolchain.md), [ADR-1500](1500-module.md), [ADR-1600](1600-nixos-modules.md), [ADR-2200](2200-architecture.md)
 - **Decides:** tabkit is one tagged flake for the checks, the generators, and the Nix toolchain, and every decision is an ADR.
 
 ## Context
