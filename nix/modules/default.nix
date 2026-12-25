@@ -11,10 +11,7 @@ let
   inherit (lib) mkOption types;
 in
 {
-  systems = lib.mkDefault [
-    "x86_64-linux"
-    "aarch64-linux"
-  ];
+  systems = lib.mkDefault [ "x86_64-linux" ];
 
   perSystem =
     {

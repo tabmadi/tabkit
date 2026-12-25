@@ -12,7 +12,7 @@ tabkit has one maintainer. It is free to use under the Apache License 2.0, and i
 | Git hooks | tabkit, rumdl, dprint, nixfmt, `just --fmt`, gitleaks, `cog verify`, `cog check`, and `just ci` |
 | Checks | `lint-prose`, `lint-md`, `lint-secrets`, `lint-data`, `lint-nix`, `lint-just`, and `lint-workflows`. A repo with an input named `template` also gets `template-drift` |
 | `formatter` | nixfmt |
-| `systems` | Linux, on x86-64 and ARM. Linux is the one supported platform |
+| `systems` | `x86_64-linux`, the one system that tabkit is built and tested on |
 | Opt-in flake modules | `template` adds the `templates` output and the `lint-scope` check. `bun`, `go`, and `shell` serve a repo with that part. `deploy` serves a repo that deploys its own machines. Each one has a check |
 | NixOS modules | `server`, `mtls-gate`, `nix-cache`, `postgres`, `openbao`, `temporal`, `monitoring`, `cloudflare-origin`, `egress`, and `egress-proxy`, for the machines that a repo runs. Each one has a nixosTest |
 | Binary cache | `nix-cache-push` in the dev shell, which `just cache-push` runs after the CI gate. The variables `NIX_CACHE_URL` and `NIX_CACHE_PUBLIC_KEY` of a repo turn it on |

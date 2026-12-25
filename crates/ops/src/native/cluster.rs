@@ -886,7 +886,7 @@ impl Cluster {
     fn epilogue(&self) {
         let (domain, login) = (&self.domain, login_hint());
         println!(
-            "\n✓ cluster-up: Argo CD deploys from master.\n  Product:      https://{domain}:8443/api/<resource>/\n  Log in:       https://{domain}:8443/auth/login as {login}\n  Ops tier:     https://<name>.ops.{domain}:8443/ for argocd, grafana, hubble,\n                temporal, seaweedfs, admin, headlamp, and pgweb, per ADR-0306\n  Frontend:     the chart, or `just dev-frontend` on :3000 behind the edge glue.\n  Diagnose:     just cluster-status\n  Break-glass:  just ops-forward <ui> with your kubeconfig, see docs/guide/break-glass.md\n  Teardown:     just cluster-stop to keep the cache, or cluster-down to delete"
+            "\n✓ cluster-up: Argo CD deploys from master.\n  Product:      https://{domain}:8443/api/<resource>/\n  Log in:       https://{domain}:8443/auth/login as {login}\n  Ops tier:     https://<name>.ops.{domain}:8443/ for argocd, grafana, hubble,\n                temporal, seaweedfs, admin, headlamp, and pgweb, per ADR-0304\n  Frontend:     the chart, or `just dev-frontend` on :3000.\n  Diagnose:     just cluster-status\n  Break-glass:  just ops-forward <ui> with your kubeconfig, see docs/guide/break-glass.md\n  Teardown:     just cluster-stop to keep the cache, or cluster-down to delete"
         );
     }
 
