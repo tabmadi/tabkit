@@ -157,6 +157,18 @@ fn localise(text: &str, ports: &BTreeMap<String, u16>, dir: &Path) -> Result<Str
         .into_owned())
 }
 
+/// Kratos reaches the edge in the cluster on 443. The native edge listens on its own port, so a Kratos setting that
+/// names the edge host, such as the common-password `haveibeenpwned_host`, gets that port.
+fn to_native_edge(text: &str) -> Result<String> {
+    let host = Regex::new(r"(?m)^(\s*haveibeenpwned_host:\s*)dev\.localtest\.me/")?;
+    Ok(host
+        .replace_all(
+            text,
+            format!("${{1}}dev.localtest.me:{EDGE_PORT}/").as_str(),
+        )
+        .into_owned())
+}
+
 /// The files of the named ConfigMaps, by file name.
 fn config_files(objects: &[Value], names: &[&str]) -> BTreeMap<String, String> {
     objects
@@ -354,7 +366,11 @@ pub fn render(mock: bool) -> Result<Vec<String>> {
         } else {
             file.as_str()
         };
-        fs::write(dir.join(out), localise(body, &ports, &dir)?)?;
+        let mut text = localise(body, &ports, &dir)?;
+        if file == "kratos.yaml" {
+            text = to_native_edge(&text)?;
+        }
+        fs::write(dir.join(out), text)?;
         written.push(out.to_string());
     }
 
@@ -551,6 +567,16 @@ fn project(root: &Path, dir: &Path, ports: &BTreeMap<String, u16>) -> Result<Val
             "smtp://127.0.0.1:1025/?disable_starttls=true".to_string(),
         ),
         ("SQA_OPT_OUT".to_string(), "true".to_string()),
+        // The edge certificate comes from the mkcert CA. Go reads SSL_CERT_DIR besides the system bundle.
+        (
+            "SSL_CERT_DIR".to_string(),
+            local_ca()?
+                .0
+                .parent()
+                .context("the mkcert CA has no folder")?
+                .display()
+                .to_string(),
+        ),
     ]);
     let creates: Vec<String> = databases()?
         .iter()
@@ -1169,5 +1195,13 @@ spec:
         )
         .unwrap_err();
         assert!(err.to_string().contains("nope"), "{err}");
+    }
+
+    #[test]
+    fn the_common_password_host_gets_the_native_edge_port() {
+        let text = "      config:\n        haveibeenpwned_host: dev.localtest.me/common-passwords\n        other: dev.localtest.me/x\n";
+        let got = to_native_edge(text).unwrap();
+        assert!(got.contains("haveibeenpwned_host: dev.localtest.me:8443/common-passwords"));
+        assert!(got.contains("other: dev.localtest.me/x"));
     }
 }
