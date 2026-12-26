@@ -6,7 +6,7 @@ use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
 use tabkit_core::{config, repo};
-use tabkit_rules::{affected, r#gen, rules};
+use tabkit_rules::{affected, r#gen, rules, template_drift};
 
 #[derive(Parser)]
 #[command(version, about)]
@@ -75,6 +75,36 @@ enum Command {
         #[arg(long)]
         config: Option<PathBuf>,
     },
+    /// Compare every file of a project with every version in the history of its template.
+    TemplateDrift {
+        /// The template commit to compare with. Without it, the pin of `flake.lock`.
+        #[arg(long)]
+        to: Option<String>,
+        /// A git clone of the template with its history. Without it, the template is fetched into the cache.
+        #[arg(long)]
+        source: Option<PathBuf>,
+        /// A value that the project uses in place of a template value, as `TEMPLATE=PROJECT`. The flag repeats.
+        #[arg(long = "name", value_parser = pair)]
+        names: Vec<(String, String)>,
+        /// A path prefix that the project uses in place of a template prefix, as `TEMPLATE=PROJECT`. The flag repeats.
+        #[arg(long = "path", value_parser = pair)]
+        paths: Vec<(String, String)>,
+        /// A template path or folder that the project decides on its own. The flag repeats.
+        #[arg(long)]
+        keep: Vec<String>,
+        /// Print the full result as JSON.
+        #[arg(long)]
+        json: bool,
+        /// The project root.
+        #[arg(long, default_value = ".")]
+        root: PathBuf,
+    },
+}
+
+fn pair(s: &str) -> Result<(String, String), String> {
+    s.split_once('=')
+        .map(|(a, b)| (a.to_owned(), b.to_owned()))
+        .ok_or_else(|| format!("{s} is not TEMPLATE=PROJECT"))
 }
 
 fn main() -> ExitCode {
@@ -112,6 +142,25 @@ fn main() -> ExitCode {
             config,
             ..
         } => exit(generate(&root, config.as_deref(), &names, check)),
+        Command::TemplateDrift {
+            to,
+            source,
+            names,
+            paths,
+            keep,
+            json,
+            root,
+        } => exit(drift(
+            &template_drift::Options {
+                root,
+                source,
+                to,
+                names,
+                paths,
+                keep,
+            },
+            json,
+        )),
         Command::Check { root, config, only } => exit(self::check(&root, config.as_deref(), only)),
     }
 }
@@ -125,6 +174,17 @@ fn exit(result: anyhow::Result<bool>) -> ExitCode {
             ExitCode::from(2)
         }
     }
+}
+
+/// Prints the full template drift report, and returns false when a template file needs a look.
+fn drift(opts: &template_drift::Options, json: bool) -> anyhow::Result<bool> {
+    let report = template_drift::run(opts)?;
+    if json {
+        println!("{}", serde_json::to_string_pretty(&report)?);
+    } else {
+        print!("{}", template_drift::render(&report));
+    }
+    Ok(report.findings() == 0)
 }
 
 /// Applies the fix of `go/call-args` when a `[rules]` table adopts the rule.

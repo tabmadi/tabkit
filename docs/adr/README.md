@@ -20,5 +20,6 @@ Each ADR has a one-sentence **Decides** line and ends with a flat **Rules** sect
 | [2200](2200-architecture.md) | tabkit is one Rust binary that parses a repository once into a model and runs built-in rules with stable IDs over it |
 | [2300](2300-binary-cache.md) | A repo with two variables uses a binary cache on niks3 and S3, CI pushes with OIDC, and other repos run as before |
 | [2400](2400-go-module.md) | The opt-in `go` module ships the ruleguard rules and a golangci-lint wrapper that gives a repo config their store path |
+| [2500](2500-template-drift.md) | `tabkit template-drift` compares every file of a project with every version in the history of its template, on demand, and it gates nothing |
 
 A new ADR starts from [`_template.md`](_template.md).

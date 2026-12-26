@@ -484,6 +484,7 @@ version = "0.58.0"
 dependencies = [
  "anyhow",
  "clap",
+ "serde_json",
  "tabkit-core",
  "tabkit-rules",
 ]

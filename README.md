@@ -117,8 +117,15 @@ A repo made from a template pins that template as the input `template` of `flake
 | `tabkit-template drift` | Lists each shared file that differs from the pinned commit, and fails when one does |
 | `tabkit-template sync` | Copies each shared file that differs from the pinned commit |
 | `tabkit-template source-url` | Prints the clone URL of the template |
+| `tabkit template-drift` | Compares every file with every version in the history of the template, per [ADR-2500](docs/adr/2500-template-drift.md). It never trusts the pin, and no gate runs it |
 
 A project lists the shared files that it changed on purpose in `.config/template-keep.txt`, one path for each line, and `drift` and `sync` skip them. The `template-drift` check runs `drift` in the sandbox, so a shared file that differs fails `nix flake check`. A repo with its own `template/shared.txt` is a template, the source of its shared files, so the check is off there by default.
+
+`tabkit template-drift` is for an update. It fetches the template with its full history, or reads the clone of `--source`. It compares with the pin, or with the commit of `--to`. Each file is current, at the pin, behind or ahead of the pin, changed, missing, deleted, or renamed. `--name TEMPLATE=PROJECT` and `--path TEMPLATE=PROJECT` give the names and path prefixes that the project changed. `--keep` names a path that the project decides on its own. It exits with 1 while a file needs a look:
+
+```bash
+tabkit template-drift --to <new> --name example.com=acme.io --path .github/=.forgejo/
+```
 
 ## NixOS modules
 

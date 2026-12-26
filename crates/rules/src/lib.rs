@@ -4,3 +4,4 @@
 pub mod affected;
 pub mod r#gen;
 pub mod rules;
+pub mod template_drift;
