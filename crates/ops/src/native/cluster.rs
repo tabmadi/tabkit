@@ -82,7 +82,7 @@ impl Cluster {
         Ok(Self {
             base: variable("CLUSTER").unwrap_or_else(|| "platform".to_string()),
             ns: variable("NS").unwrap_or_else(|| "platform".to_string()),
-            domain: variable("DOMAIN").unwrap_or_else(|| "dev.localtest.me".to_string()),
+            domain: super::domain(),
             force: variable("FORCE")
                 .map(|f| f.split(',').map(str::to_string).collect())
                 .unwrap_or_default(),

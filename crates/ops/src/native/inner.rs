@@ -159,14 +159,38 @@ fn localise(text: &str, ports: &BTreeMap<String, u16>, dir: &Path) -> Result<Str
 
 /// Kratos reaches the edge in the cluster on 443. The native edge listens on its own port, so a Kratos setting that
 /// names the edge host, such as the common-password `haveibeenpwned_host`, gets that port.
-fn to_native_edge(text: &str) -> Result<String> {
-    let host = Regex::new(r"(?m)^(\s*haveibeenpwned_host:\s*)dev\.localtest\.me/")?;
+fn to_native_edge(text: &str, domain: &str) -> Result<String> {
+    let host = Regex::new(&format!(
+        r"(?m)^(\s*haveibeenpwned_host:\s*){}/",
+        regex::escape(domain)
+    ))?;
     Ok(host
-        .replace_all(
-            text,
-            format!("${{1}}dev.localtest.me:{EDGE_PORT}/").as_str(),
-        )
+        .replace_all(text, format!("${{1}}{domain}:{EDGE_PORT}/").as_str())
         .into_owned())
+}
+
+/// Each `localtest.me` host that a rendered file names, and that is not `domain` or under it. The edge, the cookies,
+/// and the redirects work only on the host of `DOMAIN`. So the local values must name it too.
+fn foreign_hosts(text: &str, domain: &str) -> Result<Vec<String>> {
+    let host = Regex::new(r"\b(?:[a-z0-9-]+\.)+localtest\.me\b")?;
+    let under = format!(".{domain}");
+    let mut out: Vec<String> = host
+        .find_iter(text)
+        .map(|m| m.as_str().to_string())
+        .filter(|h| h != domain && !h.ends_with(&under))
+        .collect();
+    out.sort();
+    out.dedup();
+    Ok(out)
+}
+
+/// The names of the edge certificate: the host of `DOMAIN`, its product subdomains, and the ops tier.
+fn certificate_names(domain: &str) -> [String; 3] {
+    [
+        domain.to_string(),
+        format!("*.{domain}"),
+        format!("*.ops.{domain}"),
+    ]
 }
 
 /// The files of the named ConfigMaps, by file name.
@@ -331,6 +355,7 @@ fn seed_openfga(dir: &Path) -> Result<()> {
 
 /// Renders the configuration of the inner loop into `DIR`, and returns the rendered file names.
 pub fn render(mock: bool) -> Result<Vec<String>> {
+    let domain = super::domain();
     let dir = std::env::current_dir()?.join(DIR);
     fs::create_dir_all(&dir)?;
     let ports = addresses(
@@ -368,8 +393,9 @@ pub fn render(mock: bool) -> Result<Vec<String>> {
         };
         let mut text = localise(body, &ports, &dir)?;
         if file == "kratos.yaml" {
-            text = to_native_edge(&text)?;
+            text = to_native_edge(&text, &domain)?;
         }
+        check_hosts(out, &text, &domain)?;
         fs::write(dir.join(out), text)?;
         written.push(out.to_string());
     }
@@ -421,14 +447,25 @@ pub fn render(mock: bool) -> Result<Vec<String>> {
         &dir.join("tls.crt"),
         &dir.join("tls.key"),
     )?;
+    let edge_text = serde_json::to_string_pretty(&config)?;
+    check_hosts("edge.yaml", &edge_text, &domain)?;
     // A rename is atomic, so the watching edge never reads a half-written file.
-    fs::write(
-        dir.join("edge.yaml.new"),
-        serde_json::to_string_pretty(&config)?,
-    )?;
+    fs::write(dir.join("edge.yaml.new"), edge_text)?;
     fs::rename(dir.join("edge.yaml.new"), dir.join("edge.yaml"))?;
     written.push("edge.yaml".to_string());
     Ok(written)
+}
+
+/// Fails when a rendered file names a host other than the host of `DOMAIN`.
+fn check_hosts(file: &str, text: &str, domain: &str) -> Result<()> {
+    let foreign = foreign_hosts(text, domain)?;
+    if !foreign.is_empty() {
+        bail!(
+            "{file} names {}, and DOMAIN is {domain}. Set DOMAIN to the host of the local values",
+            foreign.join(", ")
+        );
+    }
+    Ok(())
 }
 
 /// The databases of the inner loop: one for each service whose `.env.example` names a `DATABASE_URL`, and Kratos's.
@@ -523,22 +560,14 @@ pub fn local_ca() -> Result<(PathBuf, PathBuf)> {
 
 /// The certificate of the edge, from the mkcert CA of the machine. It is issued on each start, because a kept one can
 /// come from an earlier CA, and then no client trusts the edge.
-fn certificate(dir: &Path) -> Result<()> {
+fn certificate(dir: &Path, domain: &str) -> Result<()> {
     let (cert, key) = (dir.join("tls.crt"), dir.join("tls.key"));
     local_ca()?;
     let (c, k) = (cert.display().to_string(), key.display().to_string());
-    exec::output(
-        "mkcert",
-        &[
-            "-cert-file",
-            &c,
-            "-key-file",
-            &k,
-            "dev.localtest.me",
-            "*.dev.localtest.me",
-            "*.ops.dev.localtest.me",
-        ],
-    )?;
+    let names = certificate_names(domain);
+    let mut args = vec!["-cert-file", &c, "-key-file", &k];
+    args.extend(names.iter().map(String::as_str));
+    exec::output("mkcert", &args)?;
     Ok(())
 }
 
@@ -715,7 +744,7 @@ fn up(mock: bool) -> Result<()> {
             "port {EDGE_PORT} is taken, most likely by the full tier. Only one tier serves at a time: run `just cluster-stop` first"
         );
     }
-    certificate(&dir)?;
+    certificate(&dir, &super::domain())?;
     let ports = addresses(&fs::read_to_string("scripts/lib/ports.sh")?);
     let traefik = json!({
         "entryPoints": { "websecure": { "address": format!("127.0.0.1:{EDGE_PORT}") } },
@@ -754,8 +783,9 @@ fn up(mock: bool) -> Result<()> {
     wait_floor(&dir)?;
     seed()?;
     println!(
-        "✓ the inner loop is up in {:.1}s at https://dev.localtest.me:{EDGE_PORT}",
-        started.elapsed().as_secs_f64()
+        "✓ the inner loop is up in {:.1}s at https://{}:{EDGE_PORT}",
+        started.elapsed().as_secs_f64(),
+        super::domain()
     );
     Ok(())
 }
@@ -1198,8 +1228,63 @@ spec:
     #[test]
     fn the_common_password_host_gets_the_native_edge_port() {
         let text = "      config:\n        haveibeenpwned_host: dev.localtest.me/common-passwords\n        other: dev.localtest.me/x\n";
-        let got = to_native_edge(text).unwrap();
+        let got = to_native_edge(text, "dev.localtest.me").unwrap();
         assert!(got.contains("haveibeenpwned_host: dev.localtest.me:8443/common-passwords"));
         assert!(got.contains("other: dev.localtest.me/x"));
+    }
+
+    /// A project on its own host, as one with `DOMAIN=acme.localtest.me` and local values that name it.
+    const ACME: &str = "acme.localtest.me";
+
+    #[test]
+    fn a_non_default_domain_reaches_every_native_part() {
+        // Kratos: the common-password host takes the native edge port on the host of DOMAIN.
+        let kratos = "        haveibeenpwned_host: acme.localtest.me/common-passwords\n        cookies:\n          domain: acme.localtest.me\n        base_url: https://acme.localtest.me:8443/auth/\n";
+        let kratos = to_native_edge(kratos, ACME).unwrap();
+        assert!(kratos.contains("haveibeenpwned_host: acme.localtest.me:8443/common-passwords"));
+        check_hosts("kratos.yaml", &kratos, ACME).unwrap();
+
+        // The edge: a route on the host of DOMAIN keeps its rule, with and without the mock.
+        let routes = OBJECTS.replace("Host(`h`)", "Host(`acme.localtest.me`)");
+        for mock in [false, true] {
+            let edge = edge(
+                &objects(&routes).unwrap(),
+                &ports(),
+                mock,
+                Path::new("c"),
+                Path::new("k"),
+            )
+            .unwrap();
+            assert_eq!(
+                edge["http"]["routers"]["orders-0"]["rule"],
+                "Host(`acme.localtest.me`) && (PathPrefix(`/api/orders`))"
+            );
+            check_hosts("edge.yaml", &edge.to_string(), ACME).unwrap();
+        }
+
+        // The certificate names the host of DOMAIN, its subdomains, and the ops tier.
+        assert_eq!(
+            certificate_names(ACME),
+            [
+                "acme.localtest.me",
+                "*.acme.localtest.me",
+                "*.ops.acme.localtest.me"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_rendered_file_on_another_host_than_domain_is_an_error() {
+        let text = "base_url: https://dev.localtest.me:8443/auth/\nreturn: https://grafana.ops.acme.localtest.me/\n";
+        let err = check_hosts("kratos.yaml", text, ACME)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains("kratos.yaml names dev.localtest.me, and DOMAIN is acme.localtest.me"),
+            "{err}"
+        );
+        // The default host leaves a line on another host alone.
+        let kept = to_native_edge("haveibeenpwned_host: dev.localtest.me/x\n", ACME).unwrap();
+        assert_eq!(kept, "haveibeenpwned_host: dev.localtest.me/x\n");
     }
 }

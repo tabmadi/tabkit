@@ -39,6 +39,14 @@ pub mod values;
 
 use anyhow::{Context, Result, bail};
 
+/// The host of both local tiers: `DOMAIN`, or `dev.localtest.me`. The local values of the project name the same host.
+pub fn domain() -> String {
+    std::env::var("DOMAIN")
+        .ok()
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(|| "dev.localtest.me".to_string())
+}
+
 /// The commands that this module runs in place of an embedded script.
 pub const COMMANDS: &[&str] = &[
     "act-local",

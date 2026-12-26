@@ -41,9 +41,12 @@ fn forward(
 
 pub fn dev_frontend() -> Result<()> {
     // The edge's certificate comes from the mkcert CA in both tiers, and Kratos answers on its native port.
+    // The browser reaches the app through the edge, on the host of DOMAIN in both tiers.
     let (ca, _) = super::inner::local_ca()?;
+    let origin = format!("https://{}:{}", super::domain(), super::inner::EDGE_PORT);
     let error = Command::new("bun")
         .env("NODE_EXTRA_CA_CERTS", &ca)
+        .env("EDGE_PUBLIC_ORIGIN", origin)
         .env("KRATOS_PUBLIC_URL", "http://127.0.0.1:4433")
         .args(["run", "next", "dev", "-H", "127.0.0.1"])
         .current_dir("apps/frontend")
@@ -447,16 +450,8 @@ fn lighthouse_down() {
     let _ = exec::succeeds("docker", &["network", "rm", LH_NET]);
 }
 
-/// The host of the local stacks: `DOMAIN`, as in the cluster, or the template's default.
-fn local_domain() -> String {
-    std::env::var("DOMAIN")
-        .ok()
-        .filter(|v| !v.is_empty())
-        .unwrap_or_else(|| "dev.localtest.me".to_string())
-}
-
 fn lighthouse_up(port: &str) -> Result<()> {
-    let domain = local_domain();
+    let domain = super::domain();
     const SPEC: &str = "apps/frontend/public/devportal/openapi/internal.json";
     if !Path::new(SPEC).is_file() {
         bail!("missing {SPEC}. Run `just gen` first");
