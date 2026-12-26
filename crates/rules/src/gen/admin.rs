@@ -463,6 +463,7 @@ fn columns(props: &[Prop]) -> Vec<Column> {
 }
 
 /// A list answers the page envelope of ADR-0303, so its columns come from the schema of `items`, not from the envelope.
+/// A list that answers a bare array gives its own schema, and `props` unwraps it to the items.
 fn page_rows<'a>(doc: &Doc<'a>, schema: Option<&'a MarkedYaml<'a>>) -> Option<&'a MarkedYaml<'a>> {
     let field = |node: &'a MarkedYaml<'a>, key: &str| {
         yaml::pairs(node)
@@ -473,6 +474,9 @@ fn page_rows<'a>(doc: &Doc<'a>, schema: Option<&'a MarkedYaml<'a>>) -> Option<&'
     if let Some(reference) = field(schema, "$ref").and_then(yaml::text) {
         let name = reference.rsplit('/').next().unwrap_or_default();
         return page_rows(doc, doc.schemas.get(name).copied());
+    }
+    if field(schema, "type").and_then(yaml::text).as_deref() == Some("array") {
+        return Some(schema);
     }
     field(schema, "properties").and_then(|p| field(p, "items"))
 }
@@ -628,6 +632,23 @@ mod tests {
                 .collect(),
         };
         let got = props(&doc, page_rows(&doc, section(root, "list")));
+        let names: Vec<_> = got.iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(names, ["id", "name"]);
+    }
+
+    #[test]
+    fn list_columns_come_from_a_bare_array() {
+        let spec = "components:\n  schemas:\n    Product:\n      type: object\n      properties:\n        id: { type: string }\n        name: { type: string }\n";
+        let docs = <MarkedYaml as saphyr::LoadableYamlNode>::load_from_str(spec).unwrap();
+        let schemas = yaml::pairs(&docs[0]).next().map(|(_, v)| v).unwrap();
+        let schemas = yaml::pairs(schemas).next().map(|(_, v)| v).unwrap();
+        let product = yaml::pairs(schemas).next().map(|(_, v)| v).unwrap();
+        let doc = Doc {
+            schemas: std::iter::once(("Product".to_owned(), product)).collect(),
+        };
+        let list = "{ type: array, items: { $ref: '#/components/schemas/Product' } }";
+        let list = <MarkedYaml as saphyr::LoadableYamlNode>::load_from_str(list).unwrap();
+        let got = props(&doc, page_rows(&doc, Some(&list[0])));
         let names: Vec<_> = got.iter().map(|p| p.name.as_str()).collect();
         assert_eq!(names, ["id", "name"]);
     }

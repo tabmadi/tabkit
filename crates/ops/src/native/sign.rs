@@ -113,22 +113,33 @@ pub fn run(args: &[String]) -> Result<()> {
     if !image.contains("@sha256:") {
         bail!("refusing to sign a tag: pass an image by digest, per ADR-0113. Got: {image}");
     }
-    if !Path::new(PRIVATE).is_file() {
+    // A runner that holds the key as a file sets COSIGN_KEY_FILE and COSIGN_PASSWORD. Then sops is not needed.
+    let given = std::env::var("COSIGN_KEY_FILE")
+        .ok()
+        .filter(|v| !v.is_empty());
+    if given.is_none() && !Path::new(PRIVATE).is_file() {
         bail!("no signing key at {PRIVATE}. Run 'just secrets-cosign' once, at bootstrap");
     }
     super::release::scan_image(image)?;
     let work = Work::new()?;
 
-    step("decrypting the signing key");
-    let secret = exec::output("sops", &["-d", PRIVATE])?;
-    let key = string_data(&secret, "cosign.key")?;
-    let password = string_data(&secret, "COSIGN_PASSWORD")?;
-    let key_file = work.file("cosign.key");
-    write_private(&key_file, &format!("{}\n", key.trim_end()))?;
+    let (key_file, password) = if let Some(file) = given {
+        let password = std::env::var("COSIGN_PASSWORD")
+            .context("COSIGN_KEY_FILE is set, so COSIGN_PASSWORD must be set too")?;
+        (file, password)
+    } else {
+        step("decrypting the signing key");
+        let secret = exec::output("sops", &["-d", PRIVATE])?;
+        let key = string_data(&secret, "cosign.key")?;
+        let password = string_data(&secret, "COSIGN_PASSWORD")?;
+        let key_file = work.file("cosign.key");
+        write_private(&key_file, &format!("{}\n", key.trim_end()))?;
+        (key_file, password)
+    };
     let envs = [("COSIGN_PASSWORD", password.as_str())];
 
     step(&format!("signing {image}"));
-    exec::status(
+    retry(
         "cosign",
         &[
             "sign",
@@ -143,14 +154,14 @@ pub fn run(args: &[String]) -> Result<()> {
 
     step("generating the SPDX SBOM");
     let sbom = work.file("sbom.spdx.json");
-    exec::status(
+    retry(
         "trivy",
         &["image", "--format", "spdx-json", "--output", &sbom, image],
         &[],
     )?;
 
     step("attaching the SBOM and the provenance");
-    exec::status(
+    retry(
         "cosign",
         &[
             "attest",
@@ -172,7 +183,7 @@ pub fn run(args: &[String]) -> Result<()> {
     };
     let predicate = work.file("provenance.json");
     fs::write(&predicate, provenance(&started).to_string())?;
-    exec::status(
+    retry(
         "cosign",
         &[
             "attest",
@@ -193,6 +204,25 @@ pub fn run(args: &[String]) -> Result<()> {
     file_record(&work, image)?;
     ok(&format!("signed, SBOM and provenance attached: {image}"));
     Ok(())
+}
+
+/// Runs a tool that talks to the registry, with up to three tries. A registry can answer 503 for a moment in a
+/// full publish, and every step here writes the same result again.
+fn retry(program: &str, args: &[&str], envs: &[(&str, &str)]) -> Result<()> {
+    let mut last = None;
+    for attempt in 1..=3 {
+        match exec::status(program, args, envs) {
+            Ok(()) => return Ok(()),
+            Err(e) => {
+                if attempt < 3 {
+                    eprintln!("  {program} failed, try {attempt} of 3: {e}. Retrying");
+                    std::thread::sleep(std::time::Duration::from_secs(5 * attempt));
+                }
+                last = Some(e);
+            }
+        }
+    }
+    Err(last.unwrap_or_else(|| anyhow::anyhow!("{program} did not run")))
 }
 
 /// One value of `stringData`, whose key can hold a dot.

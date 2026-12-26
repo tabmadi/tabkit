@@ -14,7 +14,7 @@
 | `infra/gitops/local-bootstrap/appset-platform.yaml`, `infra/gitops/services/local/` | The value files of the local cluster | `native` |
 | `infra/gateway/` | The edge's `Middleware` and `IngressRoute` objects | `native` |
 | `test/e2e/lighthouse/images.yaml` | The containers of the Lighthouse stack | `gen-image-allowlist` |
-| `infra/auth/cosign/signing-key.enc.yaml` | The encrypted signing key | `ci-sign` |
+| `infra/auth/cosign/signing-key.enc.yaml` | The encrypted signing key. A runner that holds the key as a file sets `COSIGN_KEY_FILE` and `COSIGN_PASSWORD` instead | `ci-sign` |
 | `scripts/lib/ports.sh` | The registry of local ports | `native` |
 | `scripts/identity-seed.sh` | The project's own seed of the cluster | `cluster` |
 | `test/e2e/fixtures/identities.ts` | The committed test identities | `native` |

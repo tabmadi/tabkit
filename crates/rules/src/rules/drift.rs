@@ -453,7 +453,7 @@ fn headcount(ctx: &Ctx<'_>) -> Result<Vec<Finding>> {
         "paths",
         &["docs/**/*.md", "README.md", "AGENTS.md"],
     )?;
-    let exempt = ctx.paths(HEADCOUNT, "exempt", &["docs/product/**", "**/*.local.md"])?;
+    let exempt = ctx.paths(HEADCOUNT, "exempt", &["docs/research/**", "**/*.local.md"])?;
     let mut out = Vec::new();
     for path in ctx
         .files()

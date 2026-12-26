@@ -21,6 +21,10 @@ struct Schema {
     required: Vec<String>,
     properties: BTreeMap<String, Schema>,
     items: Option<Box<Schema>>,
+    /// The schemas of `anyOf` or `oneOf`.
+    variants: Vec<Schema>,
+    /// The schema of `additionalProperties`, when it is a schema.
+    additional: Option<Box<Schema>>,
     values: Vec<String>,
     format: String,
     pattern: String,
@@ -84,6 +88,15 @@ fn parse_schema(node: &MarkedYaml<'_>) -> Schema {
                 .collect()
         }),
         items: field(node, "items").map(|v| Box::new(parse_schema(v))),
+        variants: ["anyOf", "oneOf"]
+            .iter()
+            .filter_map(|key| field(node, key))
+            .flat_map(yaml::items)
+            .map(parse_schema)
+            .collect(),
+        additional: field(node, "additionalProperties")
+            .filter(|v| yaml::pairs(v).next().is_some())
+            .map(|v| Box::new(parse_schema(v))),
         values: list("enum"),
         format: text("format"),
         pattern: text("pattern"),
@@ -196,6 +209,12 @@ fn collect(schema: &Schema, components: &BTreeMap<String, Schema>, out: &mut BTr
     if let Some(items) = &schema.items {
         collect(items, components, out);
     }
+    for variant in &schema.variants {
+        collect(variant, components, out);
+    }
+    if let Some(additional) = &schema.additional {
+        collect(additional, components, out);
+    }
 }
 
 fn zod_of(schema: &Schema, components: &BTreeMap<String, Schema>, depth: usize) -> Result<String> {
@@ -210,6 +229,15 @@ fn zod_of(schema: &Schema, components: &BTreeMap<String, Schema>, depth: usize) 
             bail!("$ref `{}` resolves to nothing", schema.reference);
         }
         return Ok(const_name(name));
+    }
+    // Zod has no exclusive union, so `oneOf` checks as `anyOf`. The server still rejects a body that matches two.
+    if schema.kind.is_empty() && !schema.variants.is_empty() {
+        let parts = schema
+            .variants
+            .iter()
+            .map(|v| zod_of(v, components, depth))
+            .collect::<Result<Vec<_>>>()?;
+        return Ok(format!("z.union([{}])", parts.join(", ")));
     }
     match schema.kind.as_str() {
         "object" => zod_object(schema, components, depth),
@@ -234,8 +262,16 @@ fn zod_object(
     components: &BTreeMap<String, Schema>,
     depth: usize,
 ) -> Result<String> {
+    let extra = schema
+        .additional
+        .as_deref()
+        .map(|a| zod_of(a, components, depth))
+        .transpose()?;
     if schema.properties.is_empty() {
-        return Ok("z.object({})".to_owned());
+        return Ok(extra.map_or_else(
+            || "z.object({})".to_owned(),
+            |e| format!("z.record(z.string(), {e})"),
+        ));
     }
     let pad = "  ".repeat(depth + 1);
     let mut b = "z.object({\n".to_owned();
@@ -248,6 +284,9 @@ fn zod_object(
         let _ = writeln!(b, "{pad}{}: {expr},", quote_key(key));
     }
     let _ = write!(b, "{}}})", "  ".repeat(depth));
+    if let Some(e) = extra {
+        let _ = write!(b, ".catchall({e})");
+    }
     Ok(b)
 }
 
@@ -360,6 +399,24 @@ mod tests {
         let spec = "paths:\n  /a:\n    post:\n      operationId: logIt\n      requestBody:\n        content:\n          application/json:\n            schema:\n              type: object\n              required: [at]\n              properties:\n                at:\n                  type: string\n                  format: date-time\n";
         let out = render("api", spec, "").unwrap().unwrap();
         assert!(out.contains("at: z.iso.datetime(),"), "{out}");
+    }
+
+    #[test]
+    fn a_union_and_a_map_become_zod() {
+        let spec = "paths:\n  /a:\n    post:\n      operationId: setIt\n      requestBody:\n        content:\n          application/json:\n            schema:\n              type: object\n              required: [value, labels]\n              properties:\n                value:\n                  oneOf:\n                    - type: string\n                    - $ref: \"#/components/schemas/Count\"\n                labels:\n                  type: object\n                  additionalProperties:\n                    type: string\ncomponents:\n  schemas:\n    Count:\n      type: integer\n";
+        let out = render("api", spec, "").unwrap().unwrap();
+        assert!(
+            out.contains("export const countSchema = z.number().int();"),
+            "{out}"
+        );
+        assert!(
+            out.contains("value: z.union([z.string(), countSchema]),"),
+            "{out}"
+        );
+        assert!(
+            out.contains("labels: z.record(z.string(), z.string()),"),
+            "{out}"
+        );
     }
 
     #[test]
