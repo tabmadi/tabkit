@@ -68,6 +68,8 @@ let
       "createdb"
     ];
     prometheus = [ "promtool" ];
+    # `cargo fmt` runs cargo-fmt, which ships beside rustfmt.
+    rustfmt = [ "cargo-fmt" ];
     openssh = [
       "scp"
       "ssh-keygen"

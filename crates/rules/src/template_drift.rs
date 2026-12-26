@@ -724,6 +724,13 @@ fn classify(opts: &Options, mut ctx: Run) -> Result<(Vec<File>, Vec<String>)> {
         })
         .map(|(p, _)| p.clone())
         .collect();
+    // The new path of a file that the project still has at its old path. Its rename reports it, not a missing file.
+    let moved: BTreeSet<String> = all
+        .iter()
+        .filter(|p| !ctx.target_tree.contains_key(*p) && ctx.project_path(opts, p).is_some())
+        .map(|p| ctx.history.final_name(p, ctx.target))
+        .filter(|to| ctx.target_tree.contains_key(to))
+        .collect();
     let mut files = Vec::new();
     let mut used = BTreeSet::new();
     for path in all {
@@ -733,6 +740,7 @@ fn classify(opts: &Options, mut ctx: Run) -> Result<(Vec<File>, Vec<String>)> {
         }
         let state = if ctx.target_tree.contains_key(&path) {
             match &project_path {
+                None if moved.contains(&path) => continue,
                 None => {
                     let first = ctx
                         .history

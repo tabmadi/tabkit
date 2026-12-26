@@ -27,7 +27,7 @@ A project is free to stay on an old version. It updates only when it chooses to.
 | Changed | Equals no version. A line that an older version had and the target dropped is a removed line |
 | Missing | Is not in the project, though the target has it |
 | Deleted | Is still in the project, though the template deleted it |
-| Renamed | Is still at the old path, though the template moved it |
+| Renamed | Is still at the old path, though the template moved it. The new path is not reported as missing |
 
 **The project names come from the caller.** `--name TEMPLATE=PROJECT` gives a value that the project used in place of a template value, and `--path TEMPLATE=PROJECT` gives a path prefix. The check turns each project value back into the template value before it compares. A file also matches when its raw text equals a version, as a template can hold a project value. The check never guesses a name.
 

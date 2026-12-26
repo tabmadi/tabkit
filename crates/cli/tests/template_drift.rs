@@ -159,16 +159,21 @@ fn template_drift() {
         "c.md: added in ".to_owned(),
         "gone.md: deleted in ".to_owned(),
         "old.md: now new.md".to_owned(),
-        "✗ 6 template files need a look.".to_owned(),
+        "✗ 5 template files need a look.".to_owned(),
     ] {
         assert!(text.contains(&want), "the report holds {want:?}:\n{text}");
     }
+
+    assert!(
+        !text.contains("new.md: added in"),
+        "a rename is not also a missing file:\n{text}"
+    );
 
     // A path that the project keeps on purpose is not a finding.
     let (_, text) = drift(&stale, &tpl, &["--keep", "c.md"]);
     assert!(text.contains("c.md: added in"), "{text}");
     assert!(text.contains(", kept by the project"), "{text}");
-    assert!(text.contains("✗ 5 template files need a look."), "{text}");
+    assert!(text.contains("✗ 4 template files need a look."), "{text}");
 
     let _ = std::fs::remove_dir_all(&base);
 }

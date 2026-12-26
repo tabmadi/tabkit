@@ -333,11 +333,11 @@ mod tests {
     #[test]
     fn reads_each_remote_form() {
         let forgejo = Remote {
-            host: "forge.hatra.io".to_string(),
-            repo: "platform/hatra".to_string(),
+            host: "forge.example.com".to_string(),
+            repo: "platform/example".to_string(),
         };
         assert_eq!(
-            parse_remote("ssh://git@forge.hatra.io:2222/platform/hatra.git"),
+            parse_remote("ssh://git@forge.example.com:2222/platform/example.git"),
             Some(forgejo)
         );
         let github = Some(Remote {
@@ -378,7 +378,7 @@ mod tests {
         assert!(!linked(&commit("bbb", "fix: b"), &forge, &words));
         forge
             .issue_texts
-            .push("Done in https://forge.hatra.io/platform/hatra/pulls/8".to_string());
+            .push("Done in https://forge.example.com/platform/example/pulls/8".to_string());
         assert!(linked(&commit("bbb", "fix: b"), &forge, &words));
     }
 
