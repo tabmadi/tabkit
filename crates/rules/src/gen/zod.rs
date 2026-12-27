@@ -23,7 +23,7 @@ struct Schema {
     items: Option<Box<Schema>>,
     /// The schemas of `anyOf` or `oneOf`.
     variants: Vec<Schema>,
-    /// The schema of `additionalProperties`, when it is a schema.
+    /// The schema of `additionalProperties`. `true` and `{}` allow any value, so they hold the `unknown` kind.
     additional: Option<Box<Schema>>,
     /// A `null` type in `type`, in `anyOf` or `oneOf`, or `nullable: true`.
     nullable: bool,
@@ -121,9 +121,20 @@ fn parse_schema(node: &MarkedYaml<'_>) -> Schema {
         }),
         items: field(node, "items").map(|v| Box::new(parse_schema(v))),
         variants,
-        additional: field(node, "additionalProperties")
-            .filter(|v| yaml::pairs(v).next().is_some())
-            .map(|v| Box::new(parse_schema(v))),
+        additional: field(node, "additionalProperties").and_then(|v| {
+            if yaml::pairs(v).next().is_some() {
+                Some(Box::new(parse_schema(v)))
+            } else if yaml::text(v).as_deref() == Some("true")
+                || matches!(v.data, saphyr::YamlData::Mapping(_))
+            {
+                Some(Box::new(Schema {
+                    kind: "unknown".to_owned(),
+                    ..Schema::default()
+                }))
+            } else {
+                None
+            }
+        }),
         values: list("enum"),
         format: text("format"),
         pattern: text("pattern"),
@@ -303,6 +314,7 @@ fn zod_inner(
         "number" => Ok(zod_number(schema, "")),
         "boolean" => Ok("z.boolean()".to_owned()),
         "null" => Ok("z.null()".to_owned()),
+        "unknown" => Ok("z.unknown()".to_owned()),
         "" => bail!("schema has no `type` and no `$ref`"),
         other => bail!("unsupported type `{other}`"),
     }
@@ -468,6 +480,18 @@ mod tests {
             out.contains("labels: z.record(z.string(), z.string()),"),
             "{out}"
         );
+    }
+
+    #[test]
+    fn an_open_object_keeps_its_keys() {
+        let spec = "paths:\n  /a:\n    post:\n      operationId: track\n      requestBody:\n        content:\n          application/json:\n            schema:\n              type: object\n              required: [properties, tool]\n              properties:\n                properties:\n                  type: object\n                  additionalProperties: true\n                tool:\n                  type: object\n                  required: [name]\n                  properties:\n                    name: { type: string }\n                  additionalProperties: {}\n                closed:\n                  type: object\n                  additionalProperties: false\n";
+        let out = render("api", spec, "").unwrap().unwrap();
+        assert!(
+            out.contains("properties: z.record(z.string(), z.unknown()),"),
+            "{out}"
+        );
+        assert!(out.contains("}).catchall(z.unknown()),"), "{out}");
+        assert!(out.contains("closed: z.object({}).optional(),"), "{out}");
     }
 
     #[test]
