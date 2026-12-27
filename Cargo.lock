@@ -480,7 +480,7 @@ dependencies = [
 
 [[package]]
 name = "tabkit"
-version = "0.62.0"
+version = "0.63.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -491,7 +491,7 @@ dependencies = [
 
 [[package]]
 name = "tabkit-core"
-version = "0.62.0"
+version = "0.63.0"
 dependencies = [
  "anyhow",
  "globset",
@@ -504,7 +504,7 @@ dependencies = [
 
 [[package]]
 name = "tabkit-ops"
-version = "0.62.0"
+version = "0.63.0"
 dependencies = [
  "anyhow",
  "regex",
@@ -515,7 +515,7 @@ dependencies = [
 
 [[package]]
 name = "tabkit-rules"
-version = "0.62.0"
+version = "0.63.0"
 dependencies = [
  "anyhow",
  "globset",
