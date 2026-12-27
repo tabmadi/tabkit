@@ -25,6 +25,8 @@ struct Schema {
     variants: Vec<Schema>,
     /// The schema of `additionalProperties`, when it is a schema.
     additional: Option<Box<Schema>>,
+    /// A `null` type in `type`, in `anyOf` or `oneOf`, or `nullable: true`.
+    nullable: bool,
     values: Vec<String>,
     format: String,
     pattern: String,
@@ -78,9 +80,39 @@ fn parse_schema(node: &MarkedYaml<'_>) -> Schema {
     };
     let int = |key: &str| field(node, key).and_then(yaml::text)?.parse().ok();
     let float = |key: &str| field(node, key).and_then(yaml::text)?.parse().ok();
+    // OpenAPI 3.1 writes a nullable value as `type: [string, "null"]`, or as a `null` variant of `anyOf`.
+    let types: Vec<String> = field(node, "type").map_or_else(Vec::new, |v| {
+        let items = yaml::items(v);
+        if items.is_empty() {
+            yaml::text(v).into_iter().collect()
+        } else {
+            items.iter().filter_map(yaml::text).collect()
+        }
+    });
+    let mut variants: Vec<Schema> = ["anyOf", "oneOf"]
+        .iter()
+        .filter_map(|key| field(node, key))
+        .flat_map(yaml::items)
+        .map(parse_schema)
+        .collect();
+    let null_variant = variants.iter().any(Schema::is_null);
+    variants.retain(|v| !v.is_null());
+    let nullable = types.iter().any(|t| t == "null") || null_variant || text("nullable") == "true";
+    let kind = types
+        .iter()
+        .find(|t| *t != "null")
+        .cloned()
+        .unwrap_or_else(|| {
+            if nullable && variants.is_empty() {
+                "null".to_owned()
+            } else {
+                String::new()
+            }
+        });
     Schema {
         reference: text("$ref"),
-        kind: text("type"),
+        kind,
+        nullable,
         required: list("required"),
         properties: field(node, "properties").map_or_else(BTreeMap::new, |p| {
             yaml::pairs(p)
@@ -88,12 +120,7 @@ fn parse_schema(node: &MarkedYaml<'_>) -> Schema {
                 .collect()
         }),
         items: field(node, "items").map(|v| Box::new(parse_schema(v))),
-        variants: ["anyOf", "oneOf"]
-            .iter()
-            .filter_map(|key| field(node, key))
-            .flat_map(yaml::items)
-            .map(parse_schema)
-            .collect(),
+        variants,
         additional: field(node, "additionalProperties")
             .filter(|v| yaml::pairs(v).next().is_some())
             .map(|v| Box::new(parse_schema(v))),
@@ -217,7 +244,27 @@ fn collect(schema: &Schema, components: &BTreeMap<String, Schema>, out: &mut BTr
     }
 }
 
+impl Schema {
+    /// A schema that holds only `type: null`.
+    fn is_null(&self) -> bool {
+        self.kind == "null" && self.reference.is_empty() && self.variants.is_empty()
+    }
+}
+
 fn zod_of(schema: &Schema, components: &BTreeMap<String, Schema>, depth: usize) -> Result<String> {
+    let expr = zod_inner(schema, components, depth)?;
+    Ok(if schema.nullable && schema.kind != "null" {
+        format!("{expr}.nullable()")
+    } else {
+        expr
+    })
+}
+
+fn zod_inner(
+    schema: &Schema,
+    components: &BTreeMap<String, Schema>,
+    depth: usize,
+) -> Result<String> {
     if !schema.reference.is_empty() {
         let Some(name) = ref_name(&schema.reference) else {
             bail!(
@@ -231,6 +278,9 @@ fn zod_of(schema: &Schema, components: &BTreeMap<String, Schema>, depth: usize) 
         return Ok(const_name(name));
     }
     // Zod has no exclusive union, so `oneOf` checks as `anyOf`. The server still rejects a body that matches two.
+    if schema.kind.is_empty() && schema.variants.len() == 1 {
+        return zod_of(&schema.variants[0], components, depth);
+    }
     if schema.kind.is_empty() && !schema.variants.is_empty() {
         let parts = schema
             .variants
@@ -252,6 +302,7 @@ fn zod_of(schema: &Schema, components: &BTreeMap<String, Schema>, depth: usize) 
         "integer" => Ok(zod_number(schema, ".int()")),
         "number" => Ok(zod_number(schema, "")),
         "boolean" => Ok("z.boolean()".to_owned()),
+        "null" => Ok("z.null()".to_owned()),
         "" => bail!("schema has no `type` and no `$ref`"),
         other => bail!("unsupported type `{other}`"),
     }
@@ -417,6 +468,14 @@ mod tests {
             out.contains("labels: z.record(z.string(), z.string()),"),
             "{out}"
         );
+    }
+
+    #[test]
+    fn a_null_type_becomes_nullable() {
+        let spec = "paths:\n  /a:\n    post:\n      operationId: say\n      requestBody:\n        content:\n          application/json:\n            schema:\n              type: object\n              required: [content, name]\n              properties:\n                content:\n                  anyOf:\n                    - type: string\n                    - type: \"null\"\n                name:\n                  type: [string, \"null\"]\n";
+        let out = render("api", spec, "").unwrap().unwrap();
+        assert!(out.contains("content: z.string().nullable(),"), "{out}");
+        assert!(out.contains("name: z.string().nullable(),"), "{out}");
     }
 
     #[test]

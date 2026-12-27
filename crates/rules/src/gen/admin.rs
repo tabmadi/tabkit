@@ -463,7 +463,7 @@ fn columns(props: &[Prop]) -> Vec<Column> {
 }
 
 /// A list answers the page envelope of ADR-0303, so its columns come from the schema of `items`, not from the envelope.
-/// A list that answers a bare array gives its own schema, and `props` unwraps it to the items.
+/// A list that answers a bare array or a plain object gives its own schema, and `props` unwraps an array to the items.
 fn page_rows<'a>(doc: &Doc<'a>, schema: Option<&'a MarkedYaml<'a>>) -> Option<&'a MarkedYaml<'a>> {
     let field = |node: &'a MarkedYaml<'a>, key: &str| {
         yaml::pairs(node)
@@ -478,7 +478,9 @@ fn page_rows<'a>(doc: &Doc<'a>, schema: Option<&'a MarkedYaml<'a>>) -> Option<&'
     if field(schema, "type").and_then(yaml::text).as_deref() == Some("array") {
         return Some(schema);
     }
-    field(schema, "properties").and_then(|p| field(p, "items"))
+    field(schema, "properties")
+        .and_then(|p| field(p, "items"))
+        .or(Some(schema))
 }
 
 /// The ordered properties of a schema. It follows a `$ref` and unwraps an array to its items.
@@ -634,6 +636,21 @@ mod tests {
         let got = props(&doc, page_rows(&doc, section(root, "list")));
         let names: Vec<_> = got.iter().map(|p| p.name.as_str()).collect();
         assert_eq!(names, ["id", "name"]);
+    }
+
+    #[test]
+    fn list_columns_come_from_a_plain_object() {
+        let spec = "Offering:\n  type: object\n  properties:\n    id: { type: string }\n    title: { type: string }\n";
+        let docs = <MarkedYaml as saphyr::LoadableYamlNode>::load_from_str(spec).unwrap();
+        let offering = yaml::pairs(&docs[0]).next().map(|(_, v)| v).unwrap();
+        let doc = Doc {
+            schemas: std::iter::once(("Offering".to_owned(), offering)).collect(),
+        };
+        let list = "{ $ref: '#/components/schemas/Offering' }";
+        let list = <MarkedYaml as saphyr::LoadableYamlNode>::load_from_str(list).unwrap();
+        let got = props(&doc, page_rows(&doc, Some(&list[0])));
+        let names: Vec<_> = got.iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(names, ["id", "title"]);
     }
 
     #[test]
