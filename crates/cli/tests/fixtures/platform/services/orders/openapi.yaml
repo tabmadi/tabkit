@@ -2,8 +2,6 @@ info: { x-audience: public }
 paths:
   /orders:
     get: { operationId: list }
-  /orders/feed:
-    get: { operationId: feed, x-api-version: none }
 components:
   schemas:
     Order:

@@ -392,8 +392,7 @@ fn operations(doc: &MarkedYaml<'_>) -> Vec<(String, String)> {
     out
 }
 
-/// Each operation on the edge that does not reference the version parameter, as `METHOD path`. An operation that a
-/// client of another protocol calls, such as an OpenAI-compatible endpoint, opts out with `x-api-version: none`.
+/// Each operation on the edge that does not reference the version parameter, as `METHOD path`.
 fn unversioned(doc: &MarkedYaml<'_>, reference: &str) -> Vec<String> {
     let default = get(doc, "info")
         .map(|i| text(i, "x-audience"))
@@ -416,7 +415,7 @@ fn unversioned(doc: &MarkedYaml<'_>, reference: &str) -> Vec<String> {
             } else {
                 own.as_str()
             };
-            if audience == "cluster" || text(operation, "x-api-version") == "none" {
+            if audience == "cluster" {
                 continue;
             }
             let versioned = get(operation, "parameters").is_some_and(|p| {

@@ -261,7 +261,7 @@ pub const RULES: &[(&str, &str)] = &[
     ),
     (
         "api/version-header",
-        "Each operation on the edge declares the Api-Version header, or opts out with `x-api-version: none`",
+        "Each operation on the edge declares the Api-Version header",
     ),
     (
         "edge/api-wildcard",
