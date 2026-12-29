@@ -1,7 +1,7 @@
 # ADR-1300: Network egress
 
 - **Status:** Accepted
-- **Related:** [ADR-1400](1400-egress-proxy.md), [ADR-2300](2300-binary-cache.md)
+- **Related:** [ADR-1400](1400-egress-proxy.md), [ADR-1800](1800-self-hosted-machines.md), [ADR-2300](2300-binary-cache.md)
 - **Decides:** Machines read internal mirrors at four egress levels, and one file per machine holds the egress settings.
 
 ## Context
@@ -53,7 +53,7 @@ The file is absent on a machine with direct internet. The dev shell loads it. Th
 
 **One bypass list.** tabkit-ops adds a fixed base to the site list: loopback, the private ranges, the cluster domains, and `localtest.me`. Every command that sets `NO_PROXY` takes the list from that one function.
 
-**A NixOS machine uses `nixosModules.egress`.** It writes the file, adds the drop-in to each unit that fetches, and installs the site CA. At the `internal` and `airgap` levels, the internal caches are the only Nix substituters. So a cache miss fails and never reaches the internet.
+**A NixOS machine uses `nixosModules.egress`.** It writes the file, adds the drop-in to each unit that fetches, and installs the site CA. At the `internal` and `airgap` levels, the internal caches are the only Nix substituters. So a cache miss fails and never reaches the internet. The server base of ADR-1800 turns on flakes, and at these levels it reads no global flake registry. So a ref such as `nixpkgs#hello` resolves from the registry of the machine at once.
 
 **Another machine uses `tabkit-ops egress setup`.** It checks the daemons and the Docker CLI config, and it writes the files that need root for a person to install.
 
@@ -88,7 +88,7 @@ The level with no network fails on any fetch that the bundle does not hold. The 
 - A machine holds its egress settings in `/etc/tabkit/egress.env`, and no repo file holds a proxy URL.
 - Every command that sets `NO_PROXY` takes the list from the bypass function of tabkit-ops.
 - The Nix daemon and Docker load the egress file through the drop-in `tabkit-egress.conf`.
-- At the `internal` and `airgap` levels, the internal caches are the only Nix substituters.
+- At the `internal` and `airgap` levels, the internal caches are the only Nix substituters, and a server reads no global flake registry.
 - A new tool for egress needs a new decision, and the options table above records the tools that lost.
 - The nixosTest `egress` proves the `proxy` level and the `airgap` level. `(CI: ci)`
 - CI starts each local cluster with `TABKIT_CLUSTER_STRICT=1`, so an image that `infra/local/image-refs.txt` misses fails there. `(review)`

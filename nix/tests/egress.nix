@@ -1,9 +1,14 @@
 # The nixosTest of the egress module, per ADR-1300. At the proxy level, the client reaches the upstream only through
 # the proxy, and the Nix daemon fetches through it. At the airgap level, Nix reads only the internal cache, and a fetch
 # from outside fails. The module refuses each setting that would leak a secret or the public cache.
-{ pkgs, module }:
+{
+  pkgs,
+  module,
+  server,
+}:
 let
   inherit (pkgs) lib;
+  sshKeys = import "${pkgs.path}/nixos/tests/ssh-keys.nix" pkgs;
   content = "egress-test\n";
   hash = builtins.hashString "sha256" content;
 
@@ -140,6 +145,7 @@ pkgs.testers.runNixOSTest {
       {
         imports = [
           module
+          server
           (hosts nodes)
         ];
         virtualisation.vlans = [ 3 ];
@@ -148,6 +154,11 @@ pkgs.testers.runNixOSTest {
           level = "airgap";
           substituters = [ "http://cache:5000" ];
           trustedPublicKeys = [ cachePub ];
+        };
+        # The server base turns on flakes, and then reads no global flake registry at this level.
+        tabkit.server = {
+          enable = true;
+          adminKeys = [ sshKeys.snakeOilEd25519PublicKey ];
         };
       };
   };
@@ -186,6 +197,8 @@ pkgs.testers.runNixOSTest {
     with subtest("At the airgap level, Nix reads only the internal cache"):
         substituters = closed.succeed("nix --extra-experimental-features nix-command config show substituters").strip()
         assert substituters == "http://cache:5000", substituters
+        registry = closed.succeed("nix --extra-experimental-features nix-command config show flake-registry").strip()
+        assert registry == "", registry
         closed.succeed(f"NIX_REMOTE=daemon nix-store -r {path}")
         closed.succeed(f"test -e {path}")
 

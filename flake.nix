@@ -230,6 +230,7 @@
               egress = import ./nix/tests/egress.nix {
                 inherit pkgs;
                 module = ./nix/nixos/egress.nix;
+                server = ./nix/nixos/server.nix;
               };
               egress-proxy = import ./nix/tests/egress-proxy.nix {
                 inherit pkgs;

@@ -1,10 +1,23 @@
 # The base of a server, per ADR-1800: SSH with keys only, the nftables firewall, and Nix with flakes and a
 # weekly garbage collection. A deploy tool reaches the server as root with a key.
-{ config, lib, ... }:
+{
+  config,
+  lib,
+  options,
+  ...
+}:
 let
   inherit (lib) mkOption types;
 
   cfg = config.tabkit.server;
+  # The egress module of ADR-1300 at a level that reaches no internet, when the machine imports it.
+  closedEgress =
+    options ? tabkit.egress
+    && config.tabkit.egress.enable
+    && lib.elem config.tabkit.egress.level [
+      "internal"
+      "airgap"
+    ];
 in
 {
   options.tabkit.server = {
@@ -60,6 +73,9 @@ in
         "flakes"
       ];
       trusted-users = [ "root" ];
+      # The global flake registry lives on channels.nixos.org, so a closed site reads none. A ref such as
+      # `nixpkgs#hello` would fetch it and retry for a minute. The registry of the machine still resolves such a ref.
+      flake-registry = lib.mkIf closedEgress "";
     };
     nix.gc = {
       automatic = true;
