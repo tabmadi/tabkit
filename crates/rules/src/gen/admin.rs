@@ -251,17 +251,14 @@ fn parse_op<'a>(node: &'a MarkedYaml<'a>, method: &str, path: &str) -> Op<'a> {
         id: text_of(node, "operationId"),
         admin: text_of(node, "x-admin"),
         tags: field(node, "tags")
-            .map(|t| yaml::items(t).iter().filter_map(yaml::text).collect())
-            .unwrap_or_default(),
-        path_params: field(node, "parameters")
-            .map(|p| {
-                yaml::items(p)
-                    .iter()
-                    .filter(|x| text_of(x, "in") == "path")
-                    .map(|x| text_of(x, "name"))
-                    .collect()
-            })
-            .unwrap_or_default(),
+            .map_or_default(|t| yaml::items(t).iter().filter_map(yaml::text).collect()),
+        path_params: field(node, "parameters").map_or_default(|p| {
+            yaml::items(p)
+                .iter()
+                .filter(|x| text_of(x, "in") == "path")
+                .map(|x| text_of(x, "name"))
+                .collect()
+        }),
         body: field(node, "requestBody").and_then(json_schema),
         response: response.and_then(json_schema),
         has_201,
@@ -280,32 +277,27 @@ fn numeric_key<'a>(node: &'a MarkedYaml<'a>, code: i64) -> Option<&'a MarkedYaml
 fn gen_service<'a>(service: &str, root: &'a MarkedYaml<'a>, pages: &mut Vec<Page>) -> Vec<Link> {
     let schemas = field(root, "components")
         .and_then(|c| field(c, "schemas"))
-        .map(|s| {
+        .map_or_default(|s| {
             yaml::pairs(s)
                 .filter_map(|(k, v)| Some((yaml::text(k)?, v)))
                 .collect()
-        })
-        .unwrap_or_default();
+        });
     let doc = Doc { schemas };
-    let crud: Vec<String> = field(root, "tags")
-        .map(|t| {
-            yaml::items(t)
-                .iter()
-                .filter(|x| text_of(x, "x-admin") == "crud")
-                .map(|x| text_of(x, "name"))
-                .collect()
-        })
-        .unwrap_or_default();
+    let crud: Vec<String> = field(root, "tags").map_or_default(|t| {
+        yaml::items(t)
+            .iter()
+            .filter(|x| text_of(x, "x-admin") == "crud")
+            .map(|x| text_of(x, "name"))
+            .collect()
+    });
 
     let mut resources: BTreeMap<String, Resource<'a>> = BTreeMap::new();
     let mut actions: Vec<Op<'a>> = Vec::new();
-    let mut paths: Vec<(String, &'a MarkedYaml<'a>)> = field(root, "paths")
-        .map(|p| {
-            yaml::pairs(p)
-                .filter_map(|(k, v)| Some((yaml::text(k)?, v)))
-                .collect()
-        })
-        .unwrap_or_default();
+    let mut paths: Vec<(String, &'a MarkedYaml<'a>)> = field(root, "paths").map_or_default(|p| {
+        yaml::pairs(p)
+            .filter_map(|(k, v)| Some((yaml::text(k)?, v)))
+            .collect()
+    });
     paths.sort_by(|a, b| a.0.cmp(&b.0));
     for (path, methods) in paths {
         let mut ops: Vec<(String, &'a MarkedYaml<'a>)> = yaml::pairs(methods)

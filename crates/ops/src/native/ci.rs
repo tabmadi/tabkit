@@ -311,9 +311,8 @@ pub fn nightly_gate() -> Result<()> {
         let url = format!(
             "https://api.github.com/repos/{repository}/actions/workflows/{workflow}/runs?status=completed&per_page=20"
         );
-        let body = exec::curl(&config, &["-sf", "--max-time", "20", &url])
-            .map(|(_, out)| out)
-            .unwrap_or_default();
+        let body =
+            exec::curl(&config, &["-sf", "--max-time", "20", &url]).map_or_default(|(_, out)| out);
         match last_conclusion(&body).as_str() {
             "success" => {}
             "" => {

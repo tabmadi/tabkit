@@ -83,9 +83,7 @@ impl Cluster {
             base: variable("CLUSTER").unwrap_or_else(|| "platform".to_string()),
             ns: variable("NS").unwrap_or_else(|| "platform".to_string()),
             domain: super::domain(),
-            force: variable("FORCE")
-                .map(|f| f.split(',').map(str::to_string).collect())
-                .unwrap_or_default(),
+            force: variable("FORCE").map_or_default(|f| f.split(',').map(str::to_string).collect()),
             up_started: exec::output("date", &["-u", "+%Y-%m-%dT%H:%M:%SZ"])?
                 .trim()
                 .to_string(),
@@ -1174,15 +1172,13 @@ fn login_hint() -> String {
 }
 
 fn child_dirs(root: &str) -> Vec<String> {
-    let mut out: Vec<String> = fs::read_dir(root)
-        .map(|entries| {
-            entries
-                .filter_map(Result::ok)
-                .filter(|e| e.path().is_dir())
-                .map(|e| e.file_name().to_string_lossy().into_owned())
-                .collect()
-        })
-        .unwrap_or_default();
+    let mut out: Vec<String> = fs::read_dir(root).map_or_default(|entries| {
+        entries
+            .filter_map(Result::ok)
+            .filter(|e| e.path().is_dir())
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect()
+    });
     out.sort();
     out
 }
@@ -1516,15 +1512,13 @@ impl ImageRef {
 fn report_missed(paths: &[String]) {
     detail(&format!("{REGISTRY} log for the images that missed:"));
     let logs = Command::new("docker").args(["logs", REGISTRY]).output();
-    let text = logs
-        .map(|o| {
-            format!(
-                "{}{}",
-                String::from_utf8_lossy(&o.stdout),
-                String::from_utf8_lossy(&o.stderr)
-            )
-        })
-        .unwrap_or_default();
+    let text = logs.map_or_default(|o| {
+        format!(
+            "{}{}",
+            String::from_utf8_lossy(&o.stdout),
+            String::from_utf8_lossy(&o.stderr)
+        )
+    });
     let own: Vec<&str> = text
         .lines()
         .filter(|l| paths.iter().any(|p| l.contains(p.as_str())))

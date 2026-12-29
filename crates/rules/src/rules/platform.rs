@@ -288,9 +288,7 @@ fn description(ctx: &Ctx<'_>) -> Result<Vec<Finding>> {
                 if alert.is_empty() {
                     continue;
                 }
-                let value = get(rule, "annotations")
-                    .map(|a| text(a, &annotation))
-                    .unwrap_or_default();
+                let value = get(rule, "annotations").map_or_default(|a| text(a, &annotation));
                 if value.trim().is_empty() {
                     let line = get(rule, "alert").map_or(0, |n| n.span.start.line());
                     let message = format!("{alert} has no `{annotation}` annotation");
@@ -332,9 +330,7 @@ fn runbook(ctx: &Ctx<'_>) -> Result<Vec<Finding>> {
                     continue;
                 }
                 let line = get(rule, "alert").map_or(0, |n| n.span.start.line());
-                let target = get(rule, "annotations")
-                    .map(|a| text(a, &annotation))
-                    .unwrap_or_default();
+                let target = get(rule, "annotations").map_or_default(|a| text(a, &annotation));
                 if target.is_empty() {
                     let message = format!("{alert} names no runbook");
                     out.push(Finding::new(path, line, RUNBOOK, message));
@@ -362,8 +358,7 @@ fn routes(ctx: &Ctx<'_>, template: &str, service: &str) -> Result<Option<(bool, 
         .is_none_or(|e| !matches!(e.data, YamlData::Value(Scalar::Boolean(false))));
     let resources = ingress
         .and_then(|i| get(i, "resources"))
-        .map(|r| yaml::items(r).iter().filter_map(yaml::text).collect())
-        .unwrap_or_default();
+        .map_or_default(|r| yaml::items(r).iter().filter_map(yaml::text).collect());
     Ok(Some((enabled, resources)))
 }
 
@@ -481,10 +476,7 @@ fn api(ctx: &Ctx<'_>) -> Result<Vec<Finding>> {
             }
         }
         if prefixes_on {
-            let routed: Vec<String> = route
-                .filter(|(on, _)| *on)
-                .map(|(_, r)| r)
-                .unwrap_or_default();
+            let routed: Vec<String> = route.filter(|(on, _)| *on).map_or_default(|(_, r)| r);
             if routed.is_empty() {
                 continue;
             }

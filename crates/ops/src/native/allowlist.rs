@@ -72,7 +72,7 @@ fn path<'a, 'b>(node: &'a MarkedYaml<'b>, keys: &[&str]) -> Option<&'a MarkedYam
 
 fn push_containers(spec: &MarkedYaml<'_>, keys: &[&str], out: &mut Vec<String>) {
     for key in keys {
-        for container in field(spec, key).map(yaml::items).unwrap_or_default() {
+        for container in field(spec, key).map_or_default(yaml::items) {
             if let Some(image) = field(container, "image").and_then(yaml::text) {
                 out.push(image);
             }
@@ -86,7 +86,7 @@ fn push_containers(spec: &MarkedYaml<'_>, keys: &[&str], out: &mut Vec<String>) 
 fn flag_images(container: &MarkedYaml<'_>) -> Vec<String> {
     ["command", "args"]
         .iter()
-        .flat_map(|key| field(container, key).map(yaml::items).unwrap_or_default())
+        .flat_map(|key| field(container, key).map_or_default(yaml::items))
         .filter_map(yaml::text)
         .filter_map(|arg| {
             let (name, value) = arg.strip_prefix("--")?.split_once('=')?;
@@ -229,10 +229,7 @@ fn helm_quiet(args: &[&str]) -> Option<String> {
 fn dependency_names(text: &str, versions: bool) -> Result<Vec<(String, String)>> {
     let mut out = Vec::new();
     for doc in yaml::load(text)? {
-        for dep in field(&doc, "dependencies")
-            .map(yaml::items)
-            .unwrap_or_default()
-        {
+        for dep in field(&doc, "dependencies").map_or_default(yaml::items) {
             let name = field(dep, "name").and_then(yaml::text).unwrap_or_default();
             let version = if versions {
                 field(dep, "version")
@@ -261,13 +258,11 @@ fn deps_satisfied(dir: &Path) -> Result<bool> {
         return Ok(true);
     }
     let names = dependency_names(&fs::read_to_string(dir.join("Chart.yaml"))?, false)?;
-    let present: Vec<String> = fs::read_dir(&charts)
-        .map(|entries| {
-            entries
-                .filter_map(|e| e.ok()?.file_name().into_string().ok())
-                .collect()
-        })
-        .unwrap_or_default();
+    let present: Vec<String> = fs::read_dir(&charts).map_or_default(|entries| {
+        entries
+            .filter_map(|e| e.ok()?.file_name().into_string().ok())
+            .collect()
+    });
     Ok(names.iter().all(|(name, _)| {
         present
             .iter()
@@ -407,13 +402,11 @@ fn render_all() -> Result<Rendered> {
         }
     }
     let services = format!("infra/gitops/services/{LOCAL_ENV}/values");
-    let mut values: Vec<PathBuf> = fs::read_dir(&services)
-        .map(|entries| {
-            entries
-                .filter_map(|e| e.ok().map(|entry| entry.path()))
-                .collect()
-        })
-        .unwrap_or_default();
+    let mut values: Vec<PathBuf> = fs::read_dir(&services).map_or_default(|entries| {
+        entries
+            .filter_map(|e| e.ok().map(|entry| entry.path()))
+            .collect()
+    });
     values.retain(|p| p.extension().is_some_and(|e| e == "yaml"));
     values.sort();
     for file in values {

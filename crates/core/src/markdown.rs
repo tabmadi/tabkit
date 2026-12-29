@@ -209,8 +209,7 @@ fn mentions(n: usize, line: &str) -> Vec<Mention> {
             let m = c.get(1).expect("the pattern has a group");
             let before = WORD_BEFORE
                 .captures(&line[..m.start()])
-                .map(|w| w[1].to_lowercase())
-                .unwrap_or_default();
+                .map_or_default(|w| w[1].to_lowercase());
             Mention {
                 line: n,
                 id: m.as_str().to_owned(),

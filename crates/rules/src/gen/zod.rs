@@ -74,9 +74,7 @@ fn field<'a, 'b>(node: &'a MarkedYaml<'b>, key: &str) -> Option<&'a MarkedYaml<'
 fn parse_schema(node: &MarkedYaml<'_>) -> Schema {
     let text = |key: &str| field(node, key).and_then(yaml::text).unwrap_or_default();
     let list = |key: &str| -> Vec<String> {
-        field(node, key)
-            .map(|v| yaml::items(v).iter().filter_map(yaml::text).collect())
-            .unwrap_or_default()
+        field(node, key).map_or_default(|v| yaml::items(v).iter().filter_map(yaml::text).collect())
     };
     let int = |key: &str| field(node, key).and_then(yaml::text)?.parse().ok();
     let float = |key: &str| field(node, key).and_then(yaml::text)?.parse().ok();

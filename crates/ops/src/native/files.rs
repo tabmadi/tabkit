@@ -62,13 +62,11 @@ pub fn shell_files() -> Result<Vec<String>> {
 
 /// The path `<parent>/<child>/<rest>` for each sorted child folder that holds it.
 pub fn under(parent: &str, rest: &str) -> Vec<PathBuf> {
-    let mut out: Vec<PathBuf> = std::fs::read_dir(parent)
-        .map(|entries| {
-            entries
-                .filter_map(|e| e.ok().map(|entry| entry.path().join(rest)))
-                .collect()
-        })
-        .unwrap_or_default();
+    let mut out: Vec<PathBuf> = std::fs::read_dir(parent).map_or_default(|entries| {
+        entries
+            .filter_map(|e| e.ok().map(|entry| entry.path().join(rest)))
+            .collect()
+    });
     out.retain(|path| path.exists());
     out.sort();
     out
@@ -78,8 +76,7 @@ pub fn under(parent: &str, rest: &str) -> Vec<PathBuf> {
 pub fn service_of(path: &Path) -> String {
     path.components()
         .nth(1)
-        .map(|c| c.as_os_str().to_string_lossy().into_owned())
-        .unwrap_or_default()
+        .map_or_default(|c| c.as_os_str().to_string_lossy().into_owned())
 }
 
 /// A folder that is deleted on every exit path.

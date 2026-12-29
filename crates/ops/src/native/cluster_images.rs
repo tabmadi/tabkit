@@ -83,16 +83,14 @@ fn build_identity() -> Vec<String> {
         ])
         .env("TZ", "UTC")
         .output()
-        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
-        .unwrap_or_default();
+        .map_or_default(|o| String::from_utf8_lossy(&o.stdout).trim().to_string());
     if !exec::succeeds("git", &["diff", "--quiet"]) {
         rev.push_str("-dirty");
         built.clear();
     }
     if built.is_empty() {
         built = exec::output("date", &["-u", "+%Y-%m-%dT%H:%M:%SZ"])
-            .map(|o| o.trim().to_string())
-            .unwrap_or_default();
+            .map_or_default(|o| o.trim().to_string());
     }
     vec![rev, built]
 }

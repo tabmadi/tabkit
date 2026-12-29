@@ -189,13 +189,11 @@ pub fn rotate_local(args: &[String]) -> Result<()> {
         );
     }
     step("re-encrypting the local secrets to the new recipient");
-    let mut files: Vec<PathBuf> = fs::read_dir(SECRETS)
-        .map(|entries| {
-            entries
-                .filter_map(|e| e.ok().map(|entry| entry.path()))
-                .collect()
-        })
-        .unwrap_or_default();
+    let mut files: Vec<PathBuf> = fs::read_dir(SECRETS).map_or_default(|entries| {
+        entries
+            .filter_map(|e| e.ok().map(|entry| entry.path()))
+            .collect()
+    });
     files.retain(|p| p.to_string_lossy().ends_with(".enc.yaml"));
     files.sort();
     if files.is_empty() {
@@ -386,8 +384,7 @@ pub fn gpg() -> Result<()> {
                 name,
             ],
         )
-        .map(|v| v.trim().to_string())
-        .unwrap_or_default()
+        .map_or_default(|v| v.trim().to_string())
     };
     let (org, domain) = (fact("org"), fact("domain"));
     if org.is_empty() || domain.is_empty() {

@@ -119,12 +119,11 @@ fn parse_memory(value: &str) -> Result<f64> {
 }
 
 fn quantities(node: Option<&MarkedYaml<'_>>) -> Quantities {
-    node.map(|n| {
+    node.map_or_default(|n| {
         yaml::pairs(n)
             .filter_map(|(k, v)| Some((yaml::text(k)?, yaml::text(v).unwrap_or_default())))
             .collect()
     })
-    .unwrap_or_default()
 }
 
 fn resources(node: Option<&MarkedYaml<'_>>) -> Resources {
@@ -326,8 +325,7 @@ pub fn check(ctx: &Ctx<'_>) -> Result<Vec<Finding>> {
     for name in chart_names {
         let extra: Vec<String> = chart_set
             .get(name)
-            .map(|s| s.split_whitespace().map(str::to_owned).collect())
-            .unwrap_or_default();
+            .map_or_default(|s| s.split_whitespace().map(str::to_owned).collect());
         entries.extend(render.chart(name, &format!("{charts}/{name}"), &extra)?);
     }
     for service in ctx

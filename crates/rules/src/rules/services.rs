@@ -483,8 +483,7 @@ fn l7_routes(ctx: &Ctx<'_>) -> Result<Vec<Finding>> {
             }
         }
         let allow_from: Vec<String> = get(policy, "allowFrom")
-            .map(|a| yaml::items(a).iter().filter_map(yaml::text).collect())
-            .unwrap_or_default();
+            .map_or_default(|a| yaml::items(a).iter().filter_map(yaml::text).collect());
         for group in groups {
             for route in get(group, "routes").map_or(&[][..], yaml::items) {
                 let text_of = |key: &str| get(route, key).and_then(yaml::text).unwrap_or_default();
@@ -565,14 +564,12 @@ fn strip_headers(ctx: &Ctx<'_>) -> Result<Vec<Finding>> {
                 .and_then(yaml::text)
                 .unwrap_or_default();
             for route in dig(doc, &["spec", "routes"]).map_or(&[][..], yaml::items) {
-                let names: Vec<String> = get(route, "middlewares")
-                    .map(|m| {
-                        yaml::items(m)
-                            .iter()
-                            .filter_map(|x| get(x, "name").and_then(yaml::text))
-                            .collect()
-                    })
-                    .unwrap_or_default();
+                let names: Vec<String> = get(route, "middlewares").map_or_default(|m| {
+                    yaml::items(m)
+                        .iter()
+                        .filter_map(|x| get(x, "name").and_then(yaml::text))
+                        .collect()
+                });
                 let Some(at) = names.iter().position(|n| *n == forward) else {
                     continue;
                 };

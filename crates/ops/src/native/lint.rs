@@ -213,8 +213,7 @@ fn etcd_findings(
         .first()
         .and_then(|d| field(d, "etcdMetrics"))
         .and_then(|m| field(m, "addresses"))
-        .map(yaml::items)
-        .unwrap_or_default()
+        .map_or_default(yaml::items)
         .iter()
         .filter_map(yaml::text)
         .collect();
@@ -381,8 +380,8 @@ pub fn test_alerts() -> Result<()> {
     for rule in &rules {
         let text = fs::read_to_string(rule)?;
         for doc in yaml::load(&text)? {
-            for group in field(&doc, "groups").map(yaml::items).unwrap_or_default() {
-                for item in field(group, "rules").map(yaml::items).unwrap_or_default() {
+            for group in field(&doc, "groups").map_or_default(yaml::items) {
+                for item in field(group, "rules").map_or_default(yaml::items) {
                     alerts.extend(field(item, "alert").and_then(yaml::text));
                 }
             }
@@ -399,11 +398,8 @@ pub fn test_alerts() -> Result<()> {
     let text = fs::read_to_string(&tests)?;
     let mut fired = BTreeSet::new();
     for doc in yaml::load(&text)? {
-        for test in field(&doc, "tests").map(yaml::items).unwrap_or_default() {
-            for check in field(test, "alert_rule_test")
-                .map(yaml::items)
-                .unwrap_or_default()
-            {
+        for test in field(&doc, "tests").map_or_default(yaml::items) {
+            for check in field(test, "alert_rule_test").map_or_default(yaml::items) {
                 if field(check, "exp_alerts").is_some_and(|e| !yaml::items(e).is_empty()) {
                     fired.extend(field(check, "alertname").and_then(yaml::text));
                 }

@@ -130,14 +130,11 @@ impl Registry {
         }
         let list: serde_json::Value =
             serde_json::from_str(&body).with_context(|| format!("{name}: a bad tag list"))?;
-        Ok(list["tags"]
-            .as_array()
-            .map(|tags| {
-                tags.iter()
-                    .filter_map(|t| t.as_str().map(str::to_string))
-                    .collect()
-            })
-            .unwrap_or_default())
+        Ok(list["tags"].as_array().map_or_default(|tags| {
+            tags.iter()
+                .filter_map(|t| t.as_str().map(str::to_string))
+                .collect()
+        }))
     }
 
     fn digest(&self, name: &str, tag: &str) -> Result<String> {

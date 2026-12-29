@@ -117,7 +117,7 @@ pub fn problems(doc: &Doc) -> Vec<(usize, String)> {
         out.push((0, message));
     }
     for row in &table.rows {
-        let cell = |c: &str| table.cell(row, c).map(plain).unwrap_or_default();
+        let cell = |c: &str| table.cell(row, c).map_or_default(plain);
         let (area, applies, target, status, evidence, checked) = (
             cell("Area"),
             cell("Applies"),
