@@ -52,6 +52,37 @@ pub fn status(program: &str, args: &[&str], envs: &[(&str, &str)]) -> Result<()>
     Ok(())
 }
 
+/// Runs a tool that prints to the terminal of the caller, and stops it at the limit. A fetch on a network that drops
+/// packets never ends by itself, so the limit turns a hang into an error.
+pub fn status_within(
+    program: &str,
+    args: &[&str],
+    envs: &[(&str, &str)],
+    limit: std::time::Duration,
+) -> Result<()> {
+    let mut child = Command::new(program)
+        .args(args)
+        .envs(envs.iter().copied())
+        .stdin(Stdio::null())
+        .spawn()
+        .with_context(|| format!("cannot run {program}"))?;
+    let start = std::time::Instant::now();
+    loop {
+        if let Some(result) = child.try_wait()? {
+            if !result.success() {
+                bail!("{program} failed with {result}");
+            }
+            return Ok(());
+        }
+        if start.elapsed() >= limit {
+            let _ = child.kill();
+            let _ = child.wait();
+            bail!("{program} did not finish within {} s", limit.as_secs());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+}
+
 /// Runs a tool in a folder, with its output on the terminal of the caller.
 pub fn status_in(
     dir: &std::path::Path,

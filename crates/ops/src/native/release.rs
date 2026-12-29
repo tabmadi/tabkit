@@ -347,18 +347,116 @@ pub fn scan(args: &[String]) -> Result<()> {
 
 /// Trivy reads a licence from the installed package, not from the lockfile. So the dependencies are installed first,
 /// or the scan passes with nothing read. Forbidden and restricted licences fail, by the classes of Trivy.
+/// The longest install of the dependencies for the licence scan.
+const INSTALL_LIMIT: std::time::Duration = std::time::Duration::from_mins(15);
+
+/// Where the licence scan takes the dependencies of one ecosystem from, per ADR-1300.
+#[derive(Debug, PartialEq)]
+enum Source {
+    /// The flake output that the image builds mount. A closed site has it in its cache.
+    Nix,
+    /// The registry of the ecosystem, within the limit.
+    Fetch,
+    /// Nothing: a closed site has no registry, and the flake has no output.
+    Refuse,
+}
+
+fn source(has_output: bool, level: &str) -> Source {
+    if has_output {
+        Source::Nix
+    } else if matches!(level, "internal" | "airgap") {
+        Source::Refuse
+    } else {
+        Source::Fetch
+    }
+}
+
+/// The store path of a flake output, or None when the flake has no such output.
+fn flake_output(attribute: &str) -> Result<Option<String>> {
+    let installable = format!(".#{attribute}");
+    if !exec::succeeds("nix", &["eval", "--raw", &format!("{installable}.outPath")]) {
+        return Ok(None);
+    }
+    let path = exec::output(
+        "nix",
+        &["build", "--no-link", "--print-out-paths", &installable],
+    )
+    .with_context(|| format!("cannot build {installable} for the licence scan"))?;
+    Ok(Some(path.trim().to_owned()))
+}
+
+/// Gets the dependencies of one ecosystem. A closed site without the flake output fails at once and names it.
+fn dependencies(
+    what: &str,
+    attribute: &str,
+    level: &str,
+    install: impl Fn(Option<&str>) -> Result<()>,
+) -> Result<()> {
+    let output = flake_output(attribute)?;
+    match source(output.is_some(), level) {
+        Source::Nix => {
+            step(&format!(
+                "installing the {what} for the licence scan from .#{attribute}"
+            ));
+            install(output.as_deref())
+        }
+        Source::Fetch => {
+            step(&format!("fetching the {what} for the licence scan"));
+            install(None).with_context(|| {
+                format!("cannot fetch the {what}. A flake output .#{attribute} installs them with no network")
+            })
+        }
+        Source::Refuse => bail!(
+            "the egress level is {level}, so the licence scan fetches no {what}. Add the flake output .#{attribute}, \
+             as the image builds mount it"
+        ),
+    }
+}
+
 fn licenses() -> Result<()> {
+    let level = super::egress::Egress::load().level;
     if Path::new("bun.lock").is_file() {
-        step("installing the JS dependencies for the licence scan");
-        exec::status(
-            "bun",
-            &["install", "--frozen-lockfile", "--ignore-scripts"],
-            &[],
-        )?;
+        dependencies("JS dependencies", "bun-cache", &level, |cache| {
+            let mut args = vec!["install", "--frozen-lockfile", "--ignore-scripts"];
+            let Some(cache) = cache else {
+                return exec::status_within("bun", &args, &[], INSTALL_LIMIT);
+            };
+            // Bun writes to its cache, and the store is read only, so it reads a copy.
+            let copy = TempDir::new("bun-cache")?;
+            let target = copy.0.join("cache");
+            exec::status(
+                "cp",
+                &["-r", "--no-preserve=mode", cache, &target.to_string_lossy()],
+                &[],
+            )?;
+            args.push("--backend=copyfile");
+            let target = target.to_string_lossy();
+            exec::status_within(
+                "bun",
+                &args,
+                &[("BUN_INSTALL_CACHE_DIR", &target)],
+                INSTALL_LIMIT,
+            )
+        })?;
     }
     if Path::new("go.mod").is_file() {
-        step("downloading the Go modules for the licence scan");
-        exec::status("go", &["mod", "download"], &[])?;
+        dependencies("Go modules", "go-modules", &level, |proxy| {
+            let Some(proxy) = proxy else {
+                return exec::status_within("go", &["mod", "download"], &[], INSTALL_LIMIT);
+            };
+            let proxy = format!("file://{proxy}");
+            exec::status_within(
+                "go",
+                &["mod", "download"],
+                &[
+                    ("GOPROXY", &proxy),
+                    ("GOSUMDB", "off"),
+                    ("GOFLAGS", "-mod=mod"),
+                    ("GOTOOLCHAIN", "local"),
+                ],
+                INSTALL_LIMIT,
+            )
+        })?;
     }
     step("scanning the licences of the dependencies, forbidden and restricted");
     let mut args = vec![
@@ -520,6 +618,31 @@ pub fn dns(args: &[String]) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_licence_scan_installs_from_the_flake_output_at_every_level() {
+        for level in ["direct", "proxy", "internal", "airgap"] {
+            assert_eq!(source(true, level), Source::Nix);
+        }
+    }
+
+    #[test]
+    fn a_closed_site_without_the_flake_output_fetches_nothing() {
+        assert_eq!(source(false, "internal"), Source::Refuse);
+        assert_eq!(source(false, "airgap"), Source::Refuse);
+        assert_eq!(source(false, "direct"), Source::Fetch);
+        assert_eq!(source(false, "proxy"), Source::Fetch);
+    }
+
+    #[test]
+    fn a_fetch_that_never_ends_stops_at_the_limit() {
+        let start = std::time::Instant::now();
+        let error =
+            exec::status_within("sleep", &["30"], &[], std::time::Duration::from_millis(300))
+                .unwrap_err();
+        assert!(error.to_string().contains("did not finish"), "{error}");
+        assert!(start.elapsed() < std::time::Duration::from_secs(10));
+    }
 
     #[test]
     fn the_same_month_counts_up() {
