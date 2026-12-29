@@ -25,15 +25,34 @@ let
     id=$1 drv=$2 output=$3 want=$4 label=$5
     root=$(${findRoot})
     mkdir -p "$root/tools" "$root/bin"
+    # The nix of the machine, never a stub. A repo may list nix as a tool, and the stub of nix calls this fetch, so a
+    # fetch through that stub calls itself without end.
+    nix=
+    IFS=: read -ra dirs <<< "$PATH"
+    for dir in "''${dirs[@]}"; do
+      case $dir in /nix/store/*-stub-*) continue ;; esac
+      if [ -x "$dir/nix" ]; then
+        nix=$dir/nix
+        break
+      fi
+    done
+    if [ -z "$nix" ]; then
+      echo "tabkit: cannot fetch $label, $want: no nix of the machine is on PATH" >&2
+      exit 127
+    fi
     if [ ! -e "$want" ]; then
       echo "tabkit: fetching $label on first use" >&2
-      if ! { [ -e "$drv" ] && nix build --quiet --out-link "$root/tools/$id" "$drv^$output" 2>/dev/null; } &&
-        ! nix build --quiet --out-link "$root/tools/$id" "$want" 2>/dev/null; then
-        echo "tabkit: cannot fetch $label. Enter the dev shell again, and retry" >&2
+      log=$(mktemp)
+      if ! { [ -e "$drv" ] && "$nix" build --quiet --out-link "$root/tools/$id" "$drv^$output" 2> "$log"; } &&
+        ! "$nix" build --quiet --out-link "$root/tools/$id" "$want" 2>> "$log"; then
+        echo "tabkit: cannot fetch $label, $want, from the substituters of this machine:" >&2
+        tail -n 5 "$log" >&2
+        rm -f "$log"
         exit 127
       fi
+      rm -f "$log"
     elif [ ! -e "$root/tools/$id" ]; then
-      nix build --quiet --out-link "$root/tools/$id" "$want" 2>/dev/null || true
+      "$nix" build --quiet --out-link "$root/tools/$id" "$want" 2>/dev/null || true
     fi
     if [ -d "$want/bin" ]; then
       for program in "$want"/bin/*; do

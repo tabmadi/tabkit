@@ -211,6 +211,7 @@
                   go
                   ;
               };
+              module-lazy = import ./nix/tests/lazy.nix { inherit pkgs; };
               module-shell = import ./nix/tests/shell.nix {
                 inherit
                   pkgs
