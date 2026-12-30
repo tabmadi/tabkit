@@ -12,6 +12,17 @@ use super::{detail, exec, ok, step};
 
 const USAGE: &str = "usage: tabkit-ops bundle export <file.tar.zst> --key <nix-signing-key> [--images <list>] [installable...]\n       tabkit-ops bundle import <file.tar.zst> [--registry <host:port>] [--plain-http] [--forge <git-url>]\n       tabkit-ops bundle sync <list> --registry <host:port> [--plain-http] [--authfile <file>]";
 
+/// The trust policy of each copy. skopeo refuses to copy without one, and a machine outside a container host has
+/// none. The pins of the image list and the signature checks of the cluster are the trust, so the copy accepts any.
+const POLICY: &str = r#"{"default":[{"type":"insecureAcceptAnything"}]}"#;
+
+/// Writes the policy into a work folder and returns the flag that names it.
+fn policy_flag(work: &Path) -> Result<String> {
+    let file = work.join("policy.json");
+    fs::write(&file, POLICY)?;
+    Ok(format!("--policy={}", path_str(&file)?))
+}
+
 /// The images of a list file: the last field of each line, without comments and blank lines.
 fn images(text: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
@@ -121,6 +132,7 @@ fn export(args: &[String]) -> Result<()> {
         let names =
             images(&fs::read_to_string(list).with_context(|| format!("cannot read {list}"))?);
         step(&format!("copying {} images", names.len()));
+        let policy = policy_flag(&work.0)?;
         for (index, name) in names.iter().enumerate() {
             let layout = work.0.join("images").join(index.to_string());
             fs::create_dir_all(&layout)?;
@@ -128,6 +140,7 @@ fn export(args: &[String]) -> Result<()> {
             exec::status(
                 "skopeo",
                 &[
+                    &policy,
                     "copy",
                     "-q",
                     "--retry-times",
@@ -210,12 +223,14 @@ fn import(args: &[String]) -> Result<()> {
             "pushing {} images to {registry}",
             image_lines.len()
         ));
+        let policy = policy_flag(&work.0)?;
         for (index, name) in image_lines {
             let layout: PathBuf = work.0.join("images").join(index);
             detail(name);
             exec::status(
                 "skopeo",
                 &[
+                    &policy,
                     "copy",
                     "-q",
                     "--multi-arch",
@@ -290,9 +305,12 @@ fn sync(args: &[String]) -> Result<()> {
         inspect.push(&reference);
         exec::succeeds("skopeo", &inspect)
     });
+    let work = TempDir::new("bundle-sync")?;
+    let policy = policy_flag(&work.0)?;
     for name in &missing {
         detail(&format!("copying {name}"));
         let mut copy = vec![
+            policy.as_str(),
             "copy",
             "-q",
             "--retry-times",
@@ -330,6 +348,16 @@ pub fn run(args: &[String]) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_copy_names_its_own_trust_policy() {
+        let work = TempDir::new("policy-test").unwrap();
+        let flag = policy_flag(&work.0).unwrap();
+        let file = flag.strip_prefix("--policy=").unwrap();
+        let policy: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(file).unwrap()).unwrap();
+        assert_eq!(policy["default"][0]["type"], "insecureAcceptAnything");
+    }
 
     #[test]
     fn a_sync_copies_only_the_images_that_the_registry_lacks() {
