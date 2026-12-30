@@ -99,4 +99,33 @@ mod tests {
         assert_eq!(materialize(&root).expect("the second call works"), first);
         fs::remove_dir_all(root).expect("the test folder is removable");
     }
+
+    #[test]
+    fn reap_in_an_exit_trap_keeps_the_exit_status() {
+        let root = std::env::temp_dir().join(format!("tabkit-ops-reap-{}", std::process::id()));
+        let lib = materialize(&root)
+            .expect("the scripts are written")
+            .join("lib");
+        // A job with no children, one that ended, and an empty argument, under errexit in an EXIT trap.
+        let script = r#"set -euo pipefail
+source "$1/bootstrap.sh"
+sleep 30 & alive=$!
+true & ended=$!
+wait "$ended"
+trap 'reap "$alive" "$ended" ""' EXIT
+echo done"#;
+        let out = std::process::Command::new("bash")
+            .args(["-c", script, "reap-test"])
+            .arg(&lib)
+            .env("TABKIT_ROOT", &root)
+            .output()
+            .expect("bash runs");
+        fs::remove_dir_all(root).expect("the test folder is removable");
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert_eq!(String::from_utf8_lossy(&out.stdout), "done\n");
+    }
 }

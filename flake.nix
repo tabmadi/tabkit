@@ -102,9 +102,11 @@
               ];
               # The just/doc-comment rule reads the recipes through `just`, and a fixture covers it.
               # The template-drift test builds a template history with git.
+              # A test of the shell library runs its `reap` with pkill.
               nativeCheckInputs = [
                 pkgs.just
                 pkgs.gitMinimal
+                pkgs.procps
               ];
               meta.mainProgram = "tabkit";
             };
