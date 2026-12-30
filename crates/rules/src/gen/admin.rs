@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use saphyr::MarkedYaml;
 use serde::Serialize;
 
@@ -83,6 +83,7 @@ impl<'a> Resource<'a> {
 
 struct Doc<'a> {
     schemas: BTreeMap<String, &'a MarkedYaml<'a>>,
+    parameters: BTreeMap<String, &'a MarkedYaml<'a>>,
 }
 
 /// The manifest that the console reads. Every page has an id that is also its URL path.
@@ -203,7 +204,7 @@ pub fn run(repo: &Repo, cfg: &Config) -> Result<Vec<Output>> {
         let Some(doc) = docs.first() else {
             continue;
         };
-        let links = gen_service(service, doc, &mut manifest.pages);
+        let links = gen_service(service, doc, &mut manifest.pages).with_context(|| path.clone())?;
         if !links.is_empty() {
             manifest.groups.push(Group {
                 service: service.to_owned(),
@@ -237,7 +238,58 @@ fn json_schema<'a>(body: &'a MarkedYaml<'a>) -> Option<&'a MarkedYaml<'a>> {
     field(field(body, "content")?, "application/json").and_then(|j| field(j, "schema"))
 }
 
-fn parse_op<'a>(node: &'a MarkedYaml<'a>, method: &str, path: &str) -> Op<'a> {
+/// The names of the path parameters of one operation. The path item and the operation can each list them, inline
+/// or as a `$ref` into `components/parameters`. Every `{placeholder}` of the path must have one.
+fn path_params(
+    doc: &Doc<'_>,
+    item: &MarkedYaml<'_>,
+    node: &MarkedYaml<'_>,
+    path: &str,
+) -> Result<Vec<String>> {
+    let mut names: Vec<String> = Vec::new();
+    for list in [field(item, "parameters"), field(node, "parameters")]
+        .into_iter()
+        .flatten()
+    {
+        for param in yaml::items(list) {
+            let param = match field(param, "$ref").and_then(yaml::text) {
+                Some(reference) => {
+                    let name = reference
+                        .strip_prefix("#/components/parameters/")
+                        .with_context(|| format!("{path}: the parameter $ref {reference} is not in components/parameters"))?;
+                    *doc.parameters.get(name).with_context(|| {
+                        format!("{path}: no parameter {name} in components/parameters")
+                    })?
+                }
+                None => param,
+            };
+            let name = text_of(param, "name");
+            if text_of(param, "in") == "path" && !names.contains(&name) {
+                names.push(name);
+            }
+        }
+    }
+    for placeholder in placeholders(path) {
+        if !names.iter().any(|n| n == placeholder) {
+            bail!("{path}: the placeholder {{{placeholder}}} has no path parameter");
+        }
+    }
+    Ok(names)
+}
+
+/// The `{name}` segments of a path, in order.
+fn placeholders(path: &str) -> impl Iterator<Item = &str> {
+    path.split('{')
+        .skip(1)
+        .filter_map(|rest| rest.split_once('}').map(|(name, _)| name))
+}
+
+fn parse_op<'a>(
+    node: &'a MarkedYaml<'a>,
+    method: &str,
+    path: &str,
+    path_params: Vec<String>,
+) -> Op<'a> {
     let responses = field(node, "responses");
     let response = responses.and_then(|r| {
         field(r, "200")
@@ -252,13 +304,7 @@ fn parse_op<'a>(node: &'a MarkedYaml<'a>, method: &str, path: &str) -> Op<'a> {
         admin: text_of(node, "x-admin"),
         tags: field(node, "tags")
             .map_or_default(|t| yaml::items(t).iter().filter_map(yaml::text).collect()),
-        path_params: field(node, "parameters").map_or_default(|p| {
-            yaml::items(p)
-                .iter()
-                .filter(|x| text_of(x, "in") == "path")
-                .map(|x| text_of(x, "name"))
-                .collect()
-        }),
+        path_params,
         body: field(node, "requestBody").and_then(json_schema),
         response: response.and_then(json_schema),
         has_201,
@@ -274,15 +320,24 @@ fn numeric_key<'a>(node: &'a MarkedYaml<'a>, code: i64) -> Option<&'a MarkedYaml
         .map(|(_, v)| v)
 }
 
-fn gen_service<'a>(service: &str, root: &'a MarkedYaml<'a>, pages: &mut Vec<Page>) -> Vec<Link> {
-    let schemas = field(root, "components")
-        .and_then(|c| field(c, "schemas"))
-        .map_or_default(|s| {
-            yaml::pairs(s)
-                .filter_map(|(k, v)| Some((yaml::text(k)?, v)))
-                .collect()
-        });
-    let doc = Doc { schemas };
+fn gen_service<'a>(
+    service: &str,
+    root: &'a MarkedYaml<'a>,
+    pages: &mut Vec<Page>,
+) -> Result<Vec<Link>> {
+    let component = |kind: &str| -> BTreeMap<String, &'a MarkedYaml<'a>> {
+        field(root, "components")
+            .and_then(|c| field(c, kind))
+            .map_or_default(|s| {
+                yaml::pairs(s)
+                    .filter_map(|(k, v)| Some((yaml::text(k)?, v)))
+                    .collect()
+            })
+    };
+    let doc = Doc {
+        schemas: component("schemas"),
+        parameters: component("parameters"),
+    };
     let crud: Vec<String> = field(root, "tags").map_or_default(|t| {
         yaml::items(t)
             .iter()
@@ -306,7 +361,12 @@ fn gen_service<'a>(service: &str, root: &'a MarkedYaml<'a>, pages: &mut Vec<Page
             .collect();
         ops.sort_by(|a, b| a.0.cmp(&b.0));
         for (method, node) in ops {
-            let op = parse_op(node, &method, &path);
+            let op = parse_op(
+                node,
+                &method,
+                &path,
+                path_params(&doc, methods, node, &path)?,
+            );
             if op.admin == "action" {
                 actions.push(op);
                 continue;
@@ -357,7 +417,7 @@ fn gen_service<'a>(service: &str, root: &'a MarkedYaml<'a>, pages: &mut Vec<Page
             title: label,
         });
     }
-    links
+    Ok(links)
 }
 
 fn call(op: &Op<'_>) -> Call {
@@ -624,6 +684,7 @@ mod tests {
             schemas: yaml::pairs(schemas)
                 .map(|(k, v)| (yaml::text(k).unwrap(), v))
                 .collect(),
+            parameters: BTreeMap::new(),
         };
         let got = props(&doc, page_rows(&doc, section(root, "list")));
         let names: Vec<_> = got.iter().map(|p| p.name.as_str()).collect();
@@ -637,6 +698,7 @@ mod tests {
         let offering = yaml::pairs(&docs[0]).next().map(|(_, v)| v).unwrap();
         let doc = Doc {
             schemas: std::iter::once(("Offering".to_owned(), offering)).collect(),
+            parameters: BTreeMap::new(),
         };
         let list = "{ $ref: '#/components/schemas/Offering' }";
         let list = <MarkedYaml as saphyr::LoadableYamlNode>::load_from_str(list).unwrap();
@@ -654,11 +716,65 @@ mod tests {
         let product = yaml::pairs(schemas).next().map(|(_, v)| v).unwrap();
         let doc = Doc {
             schemas: std::iter::once(("Product".to_owned(), product)).collect(),
+            parameters: BTreeMap::new(),
         };
         let list = "{ type: array, items: { $ref: '#/components/schemas/Product' } }";
         let list = <MarkedYaml as saphyr::LoadableYamlNode>::load_from_str(list).unwrap();
         let got = props(&doc, page_rows(&doc, Some(&list[0])));
         let names: Vec<_> = got.iter().map(|p| p.name.as_str()).collect();
         assert_eq!(names, ["id", "name"]);
+    }
+
+    /// The pages that a spec with one crud tag gives, each as its kind and the path that it reads.
+    fn crud_pages(paths: &str) -> Result<Vec<String>> {
+        let spec = format!(
+            "tags:\n  - name: orgs\n    x-admin: crud\ncomponents:\n  parameters:\n    OrgPath: {{ name: id, in: path, required: true, schema: {{ type: string }} }}\npaths:\n{paths}"
+        );
+        let docs = <MarkedYaml as saphyr::LoadableYamlNode>::load_from_str(&spec).unwrap();
+        let mut pages = Vec::new();
+        gen_service("orgs", &docs[0], &mut pages)?;
+        Ok(pages
+            .iter()
+            .map(|p| serde_json::to_value(p).unwrap())
+            .map(|p| {
+                let read = p.get("list").or_else(|| p.get("get"));
+                let path = read.and_then(|c| c["path"].as_str()).unwrap_or_default();
+                format!("{} {path}", p["kind"].as_str().unwrap())
+            })
+            .collect())
+    }
+
+    const LIST: &str =
+        "  /orgs:\n    get: { tags: [orgs], responses: { '200': { description: ok } } }\n";
+
+    #[test]
+    fn a_path_parameter_by_ref_makes_a_get_of_one() {
+        let one = "  /orgs/{id}:\n    get:\n      tags: [orgs]\n      parameters: [{ $ref: '#/components/parameters/OrgPath' }]\n      responses: { '200': { description: ok } }\n";
+        let pages = crud_pages(&format!("{LIST}{one}")).unwrap();
+        assert_eq!(pages, ["list /orgs"]);
+    }
+
+    #[test]
+    fn a_path_parameter_of_the_path_item_makes_a_get_of_one() {
+        let one = "  /orgs/{id}:\n    parameters: [{ $ref: '#/components/parameters/OrgPath' }]\n    get: { tags: [orgs], responses: { '200': { description: ok } } }\n";
+        let pages = crud_pages(&format!("{LIST}{one}")).unwrap();
+        assert_eq!(pages, ["list /orgs"]);
+        let inline = "  /orgs/{id}:\n    parameters: [{ name: id, in: path, required: true }]\n    get: { tags: [orgs], responses: { '200': { description: ok } } }\n";
+        assert_eq!(crud_pages(&format!("{LIST}{inline}")).unwrap(), pages);
+    }
+
+    #[test]
+    fn a_placeholder_with_no_path_parameter_is_an_error() {
+        let bare =
+            "  /orgs/{id}:\n    get: { tags: [orgs], responses: { '200': { description: ok } } }\n";
+        let error = crud_pages(&format!("{LIST}{bare}"))
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("{id} has no path parameter"), "{error}");
+        let dangling = "  /orgs/{id}:\n    get:\n      tags: [orgs]\n      parameters: [{ $ref: '#/components/parameters/Missing' }]\n      responses: { '200': { description: ok } }\n";
+        let error = crud_pages(&format!("{LIST}{dangling}"))
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("no parameter Missing"), "{error}");
     }
 }
