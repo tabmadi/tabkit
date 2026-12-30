@@ -663,7 +663,7 @@ mod tests {
         let refs = "# generated\nbase docker.io/traefik:v3.7.19\nbase stoplight/prism:5.15.10@sha256:ab\nbase oryd/kratos:v26\n";
         assert_eq!(
             super::pinned_image(refs, "traefik", None).as_deref(),
-            Some("docker.io/traefik:v3.7.19")
+            Some("docker.io/library/traefik:v3.7.19")
         );
         assert_eq!(
             super::pinned_image(refs, "stoplight/prism", Some("10.0.10.1:5000")).as_deref(),

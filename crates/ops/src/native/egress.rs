@@ -145,12 +145,24 @@ pub fn full_name(reference: &str) -> String {
     let first = reference.split('/').next().unwrap_or_default();
     let has_registry = reference.contains('/')
         && (first.contains('.') || first.contains(':') || first == "localhost");
-    if has_registry {
+    let name = if has_registry {
         reference.to_owned()
-    } else if reference.contains('/') {
-        format!("docker.io/{reference}")
     } else {
-        format!("docker.io/library/{reference}")
+        format!("docker.io/{reference}")
+    };
+    // containerd asks Docker Hub, and so a mirror of it, for an official image under `library/`. A copy and a pull
+    // through the mirror use that one path, so a node and a tool find the same image.
+    match name.strip_prefix("docker.io/") {
+        Some(rest)
+            if !rest
+                .split(['@', ':'])
+                .next()
+                .unwrap_or_default()
+                .contains('/') =>
+        {
+            format!("docker.io/library/{rest}")
+        }
+        _ => name,
     }
 }
 
@@ -619,6 +631,27 @@ pub fn run(args: &[String]) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_official_image_has_one_path_under_library() {
+        for reference in [
+            "traefik:v3.8.3",
+            "docker.io/traefik:v3.8.3",
+            "docker.io/library/traefik:v3.8.3",
+        ] {
+            assert_eq!(full_name(reference), "docker.io/library/traefik:v3.8.3");
+        }
+        assert_eq!(
+            full_name("docker.io/traefik@sha256:aa"),
+            "docker.io/library/traefik@sha256:aa"
+        );
+        assert_eq!(
+            full_name("docker.io/foxcpp/maddy:0.9"),
+            "docker.io/foxcpp/maddy:0.9"
+        );
+        assert_eq!(full_name("registry:5000/a:1"), "registry:5000/a:1");
+        assert_eq!(full_name("ghcr.io/a:1"), "ghcr.io/a:1");
+    }
 
     fn egress(env: &[(&str, &str)], file: &str) -> Egress {
         let env = |name: &str| {
