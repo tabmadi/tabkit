@@ -682,8 +682,25 @@ impl Cluster {
     }
 
     fn stage_edge(&self) -> Result<()> {
+        // A chart bump in git changes the appVersion, so a cluster that runs another one upgrades.
+        let wanted = fs::read_to_string("infra/helm/platform/traefik/Chart.yaml")
+            .ok()
+            .and_then(|text| app_version(&text));
+        let running = self
+            .hout(&[
+                "-n",
+                "kube-system",
+                "list",
+                "--filter",
+                "^traefik$",
+                "-o",
+                "json",
+            ])
+            .ok()
+            .and_then(|json| released_app_version(&json));
         if !self.forced("edge")
-            && self.hok(&["-n", "kube-system", "status", "traefik"])
+            && wanted.is_some()
+            && wanted == running
             && self.kok(&[
                 "-n",
                 "kube-system",
@@ -1644,6 +1661,25 @@ fn pressured(text: &str) -> Option<String> {
     })
 }
 
+/// The appVersion of a Chart.yaml.
+fn app_version(chart: &str) -> Option<String> {
+    chart
+        .lines()
+        .find_map(|line| line.strip_prefix("appVersion:"))
+        .map(|value| value.trim().trim_matches('"').trim_matches('\'').to_owned())
+        .filter(|value| !value.is_empty())
+}
+
+/// The app version of the one release of a `helm list -o json`.
+fn released_app_version(json: &str) -> Option<String> {
+    let list: serde_json::Value = serde_json::from_str(json).ok()?;
+    list.as_array()?
+        .first()?
+        .get("app_version")?
+        .as_str()
+        .map(str::to_owned)
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -1665,6 +1701,17 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn a_traefik_chart_bump_upgrades_the_local_edge() {
+        let chart =
+            "apiVersion: v2\nname: traefik\nversion: \"2026.11.0\"\nappVersion: \"3.8.3\"\n";
+        assert_eq!(app_version(chart).as_deref(), Some("3.8.3"));
+        let list = r#"[{"name":"traefik","chart":"traefik-2026.11.0","app_version":"3.8.0"}]"#;
+        assert_eq!(released_app_version(list).as_deref(), Some("3.8.0"));
+        assert_ne!(app_version(chart), released_app_version(list));
+        assert_eq!(released_app_version("[]"), None);
+    }
 
     #[test]
     fn splits_each_shape_of_reference() {

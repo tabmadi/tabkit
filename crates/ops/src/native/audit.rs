@@ -107,6 +107,14 @@ fn unlisted(
         .collect()
 }
 
+/// Whether the list names the repository of a running image at another version, so the cluster is behind git.
+fn behind_git(image: &str, listed: &[Image]) -> bool {
+    let image = Image::parse(image);
+    listed
+        .iter()
+        .any(|entry| entry.repository == image.repository)
+}
+
 /// `tabkit-ops image-audit <env> [--list <file>]`: fails when a pod of the cluster that kubectl reaches runs an image
 /// that the list misses. `--list` adds a list of full references, such as the node images of a site bundle.
 pub fn run(args: &[String]) -> Result<()> {
@@ -148,18 +156,42 @@ pub fn run(args: &[String]) -> Result<()> {
         ));
         return Ok(());
     }
-    for (image, pod) in &missing {
+    let (behind, unknown): (Vec<_>, Vec<_>) = missing
+        .iter()
+        .partition(|(image, _)| behind_git(image, &list));
+    for (image, pod) in &unknown {
         warn(&format!("{image}, in {pod}"));
     }
-    detail(
-        "A site bundle carries only the list. Name each image above in the chart values or the generator, then run `just gen-image-allowlist`",
-    );
+    if !unknown.is_empty() {
+        detail(
+            "A site bundle carries only the list. Name each image above in the chart values or the generator, then run `just gen-image-allowlist`",
+        );
+    }
+    for (image, pod) in &behind {
+        warn(&format!(
+            "{image}, in {pod}, is another version than the list names"
+        ));
+    }
+    if !behind.is_empty() {
+        detail(&format!(
+            "The cluster runs an older chart than git. An Argo CD app rolls it on its next sync: see `kubectl -n argocd get applications`. \
+             Argo CD itself rolls with `just argocd-bootstrap {env}`. On a closed site, carry the new images in with \
+             `tabkit-ops bundle export` and `tabkit-ops bundle import` first"
+        ));
+    }
     bail!("{} running image(s) are not in {REFS}", missing.len());
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_older_version_of_a_listed_image_is_behind_git() {
+        let list = listed("local docker.io/traefik:v3.8.3\n");
+        assert!(behind_git("traefik:v3.7.19", &list));
+        assert!(!behind_git("ghcr.io/other/image:1", &list));
+    }
 
     #[test]
     fn a_name_reads_as_a_registry_client_reads_it() {
