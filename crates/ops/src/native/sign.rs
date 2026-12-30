@@ -11,6 +11,10 @@ use super::{exec, ok, step};
 
 const PRIVATE: &str = "infra/auth/cosign/signing-key.enc.yaml";
 
+/// A signing config with no transparency log and no timestamp authority. cosign 3 then writes each signature and
+/// attestation as a Sigstore bundle that the platform key alone vouches for, and it reaches no outside service.
+const SIGNING_CONFIG: &str = r#"{"mediaType":"application/vnd.dev.sigstore.signingconfig.v0.2+json","rekorTlogConfig":{},"tsaConfig":{}}"#;
+
 /// A private folder that is deleted on every exit path.
 struct Work(PathBuf);
 
@@ -137,18 +141,13 @@ pub fn run(args: &[String]) -> Result<()> {
         (key_file, password)
     };
     let envs = [("COSIGN_PASSWORD", password.as_str())];
+    let config = work.file("signing-config.json");
+    fs::write(&config, SIGNING_CONFIG)?;
 
     step(&format!("signing {image}"));
     retry(
         "cosign",
-        &[
-            "sign",
-            "--yes",
-            "--tlog-upload=false",
-            "--key",
-            &key_file,
-            image,
-        ],
+        &cosign(&["sign"], &config, &key_file, image),
         &envs,
     )?;
 
@@ -163,18 +162,12 @@ pub fn run(args: &[String]) -> Result<()> {
     step("attaching the SBOM and the provenance");
     retry(
         "cosign",
-        &[
-            "attest",
-            "--yes",
-            "--tlog-upload=false",
-            "--key",
+        &cosign(
+            &["attest", "--type", "spdxjson", "--predicate", &sbom],
+            &config,
             &key_file,
-            "--type",
-            "spdxjson",
-            "--predicate",
-            &sbom,
             image,
-        ],
+        ),
         &envs,
     )?;
     let started = match std::env::var("BUILD_STARTED_AT") {
@@ -185,18 +178,18 @@ pub fn run(args: &[String]) -> Result<()> {
     fs::write(&predicate, provenance(&started).to_string())?;
     retry(
         "cosign",
-        &[
-            "attest",
-            "--yes",
-            "--tlog-upload=false",
-            "--key",
+        &cosign(
+            &[
+                "attest",
+                "--type",
+                "slsaprovenance1",
+                "--predicate",
+                &predicate,
+            ],
+            &config,
             &key_file,
-            "--type",
-            "slsaprovenance1",
-            "--predicate",
-            &predicate,
             image,
-        ],
+        ),
         &envs,
     )?;
 
@@ -204,6 +197,14 @@ pub fn run(args: &[String]) -> Result<()> {
     file_record(&work, image)?;
     ok(&format!("signed, SBOM and provenance attached: {image}"));
     Ok(())
+}
+
+/// The arguments of one cosign call that signs with the platform key, per ADR-0113 of the platform: the command, then
+/// the signing config that names no outside service, the key, and the image by digest.
+fn cosign<'a>(command: &[&'a str], config: &'a str, key: &'a str, image: &'a str) -> Vec<&'a str> {
+    let mut args = command.to_vec();
+    args.extend(["--yes", "--signing-config", config, "--key", key, image]);
+    args
 }
 
 /// Runs a tool that talks to the registry, with up to three tries. A registry can answer 503 for a moment in a
@@ -265,6 +266,29 @@ mod tests {
     fn a_tag_is_refused_before_any_tool_runs() {
         let error = run(&["ghcr.io/a/b:1".to_string()]).unwrap_err().to_string();
         assert!(error.contains("refusing to sign a tag"));
+    }
+
+    #[test]
+    fn a_signature_names_no_log_and_no_timestamp_authority() {
+        let config: serde_json::Value = serde_json::from_str(SIGNING_CONFIG).unwrap();
+        assert_eq!(config["rekorTlogConfig"], json!({}));
+        assert_eq!(config["tsaConfig"], json!({}));
+        for service in ["caUrls", "oidcUrls", "rekorTlogUrls", "tsaUrls"] {
+            assert!(config.get(service).is_none(), "{service} names a service");
+        }
+        let args = cosign(&["sign"], "c.json", "k.key", "r.io/a@sha256:1");
+        assert_eq!(
+            args,
+            [
+                "sign",
+                "--yes",
+                "--signing-config",
+                "c.json",
+                "--key",
+                "k.key",
+                "r.io/a@sha256:1"
+            ]
+        );
     }
 
     #[test]
