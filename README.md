@@ -257,7 +257,7 @@ On another machine, run `tabkit-ops egress setup <level> [proxy-url]`. It stages
 
 `tabkit-ops egress talos [bypass-entry...]` prints the Talos machine config patch of the proxy, with both letter cases and the bypass list of this machine. Add the API endpoint and the node addresses of the cluster as entries.
 
-`tabkit-ops bundle export <file> --key <key> --images <list> [installable...]` writes a signed Nix closure, the flake inputs, each image in the `dir` format of skopeo, which keeps its digest, and a git bundle. `tabkit-ops bundle import <file> --registry <host> --forge <url>` loads them inside the site. The site trusts the public half of the key.
+`tabkit-ops bundle export <file> --key <key> --images <list> [installable...]` writes a signed Nix closure, the flake inputs, each image in the `dir` format of skopeo, which keeps its digest, and a git bundle. `tabkit-ops bundle import <file> --registry <host> --forge <url>` loads them inside the site. The site trusts the public half of the key. `tabkit-ops bundle sync <list> --registry <host> [--plain-http] [--authfile <file>]` copies each image of the list that the registry lacks, straight from upstream, and keeps each digest.
 
 `tabkit-ops image-audit <env> [--list <file>]` fails when a pod of the environment runs an image that `infra/local/image-refs.txt` misses. `--list` adds more references, such as the node images of a site bundle. `TABKIT_CLUSTER_STRICT=1` makes `tabkit-ops cluster up` sync only the repositories of that list.
 

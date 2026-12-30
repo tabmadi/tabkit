@@ -10,7 +10,7 @@ use super::egress::full_name;
 use super::files::TempDir;
 use super::{detail, exec, ok, step};
 
-const USAGE: &str = "usage: tabkit-ops bundle export <file.tar.zst> --key <nix-signing-key> [--images <list>] [installable...]\n       tabkit-ops bundle import <file.tar.zst> [--registry <host:port>] [--plain-http] [--forge <git-url>]";
+const USAGE: &str = "usage: tabkit-ops bundle export <file.tar.zst> --key <nix-signing-key> [--images <list>] [installable...]\n       tabkit-ops bundle import <file.tar.zst> [--registry <host:port>] [--plain-http] [--forge <git-url>]\n       tabkit-ops bundle sync <list> --registry <host:port> [--plain-http] [--authfile <file>]";
 
 /// The images of a list file: the last field of each line, without comments and blank lines.
 fn images(text: &str) -> Vec<String> {
@@ -253,10 +253,76 @@ fn import(args: &[String]) -> Result<()> {
     Ok(())
 }
 
+/// The images of a list that the site registry lacks, in the order of the list.
+fn lacking(names: &[String], present: impl Fn(&str) -> bool) -> Vec<&str> {
+    names
+        .iter()
+        .map(String::as_str)
+        .filter(|name| !present(name))
+        .collect()
+}
+
+/// Copies each image of a list that the site registry lacks, straight from its upstream. A chart or base-image bump
+/// needs a few new images on a closed site, and a full bundle carries every machine and cache.
+fn sync(args: &[String]) -> Result<()> {
+    let rest = positional(args, &["--registry", "--authfile"], &["--plain-http"]);
+    let [list] = rest.as_slice() else {
+        bail!(USAGE);
+    };
+    let registry = flag(args, "--registry").context("pass --registry")?;
+    let tls = if args.iter().any(|a| a == "--plain-http") {
+        "false"
+    } else {
+        "true"
+    };
+    let names = images(&fs::read_to_string(list).with_context(|| format!("cannot read {list}"))?);
+    let mut target = vec![format!("--tls-verify={tls}")];
+    let mut dest = vec![format!("--dest-tls-verify={tls}")];
+    if let Some(file) = flag(args, "--authfile") {
+        target.push(format!("--authfile={file}"));
+        dest.push(format!("--dest-authfile={file}"));
+    }
+    step(&format!("comparing {} images with {registry}", names.len()));
+    let missing = lacking(&names, |name| {
+        let mut inspect = vec!["inspect", "--raw"];
+        inspect.extend(target.iter().map(String::as_str));
+        let reference = format!("docker://{registry}/{name}");
+        inspect.push(&reference);
+        exec::succeeds("skopeo", &inspect)
+    });
+    for name in &missing {
+        detail(&format!("copying {name}"));
+        let mut copy = vec![
+            "copy",
+            "-q",
+            "--retry-times",
+            "3",
+            "--multi-arch",
+            "all",
+            "--preserve-digests",
+        ];
+        copy.extend(dest.iter().map(String::as_str));
+        let (from, to) = (
+            format!("docker://{name}"),
+            format!("docker://{registry}/{name}"),
+        );
+        copy.extend([from.as_str(), to.as_str()]);
+        exec::status("skopeo", &copy, &[])
+            .with_context(|| format!("cannot copy {name} to {registry}"))?;
+    }
+    ok(&format!(
+        "{registry} holds every image of {list}: {} copied, {} there already",
+        missing.len(),
+        names.len() - missing.len()
+    ));
+    Ok(())
+}
+
 pub fn run(args: &[String]) -> Result<()> {
     match args.split_first() {
         Some((verb, rest)) if verb == "export" => export(rest),
         Some((verb, rest)) if verb == "import" => import(rest),
+        Some((verb, rest)) if verb == "sync" => sync(rest),
         _ => bail!(USAGE),
     }
 }
@@ -264,6 +330,22 @@ pub fn run(args: &[String]) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_sync_copies_only_the_images_that_the_registry_lacks() {
+        let names = images(
+            "docker.io/library/traefik:v3.8.3\ngolang:1.27.5-alpine\ngcr.io/distroless/static@sha256:aa\n",
+        );
+        let there = ["docker.io/library/traefik:v3.8.3"];
+        assert_eq!(
+            lacking(&names, |name| there.contains(&name)),
+            [
+                "docker.io/library/golang:1.27.5-alpine",
+                "gcr.io/distroless/static@sha256:aa"
+            ]
+        );
+        assert_eq!(lacking(&names, |_| true), Vec::<&str>::new());
+    }
 
     #[test]
     fn a_name_gets_its_registry() {
