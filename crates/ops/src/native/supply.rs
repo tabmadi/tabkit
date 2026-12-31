@@ -133,7 +133,8 @@ pub fn inventory() -> Result<()> {
                 PUBLIC,
                 "--type",
                 "spdxjson",
-                "--insecure-ignore-tlog",
+                // ci-sign writes Sigstore bundles with no transparency log, per ADR-0113 of the platform.
+                "--rekor-threshold=0",
                 &reference,
             ])
             .output()
@@ -155,7 +156,9 @@ pub fn inventory() -> Result<()> {
             let errors = String::from_utf8_lossy(&out.stderr);
             let reason = failure_reason(&errors);
             detail(&reason);
-            json!({ "event": "inventory", "ref": reference, "sbom_verified": false, "reason": reason, "at": at })
+            let found = referrers(&reference);
+            detail(&found);
+            json!({ "event": "inventory", "ref": reference, "sbom_verified": false, "reason": reason, "referrers": found, "at": at })
         };
         let stream = json!({ "service": service, "env": env, "job": "supply-chain-inventory" });
         loki::push(&stream, &line, &work.0)?;
@@ -172,16 +175,59 @@ pub fn inventory() -> Result<()> {
     Ok(())
 }
 
-/// What cosign says went wrong. Its warnings come first, and the error, with the reason on the lines after it, follows.
+/// What cosign says went wrong. Its warnings and flag notices come first, and the error, with the reason on the lines
+/// after it, follows.
 fn failure_reason(errors: &str) -> String {
     errors
         .lines()
         .map(str::trim)
-        .filter(|line| !line.is_empty() && !line.starts_with("WARNING"))
+        .filter(|line| {
+            !line.is_empty() && !line.starts_with("WARNING") && !line.starts_with("Flag --")
+        })
         .filter(|line| !line.contains("error during command execution"))
-        .take(4)
+        .take(12)
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+/// What the registry holds beside an image, through the same credentials as cosign. cosign finds a Sigstore bundle
+/// through the referrers API. When it finds none, it looks for a legacy `.att` tag, so its error names neither.
+fn referrers(reference: &str) -> String {
+    match Command::new("oras")
+        .args(["discover", "--format", "json", reference])
+        .output()
+    {
+        Err(_) => "referrers: oras is not installed".to_owned(),
+        Ok(out) if !out.status.success() => format!(
+            "referrers: oras discover failed: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        ),
+        Ok(out) => summarize_referrers(&String::from_utf8_lossy(&out.stdout)),
+    }
+}
+
+/// The predicate type of each Sigstore bundle that `oras discover --format json` lists, or the artifact type of any
+/// other referrer.
+fn summarize_referrers(json: &str) -> String {
+    let Ok(listing) = serde_json::from_str::<Value>(json) else {
+        return "referrers: oras printed no JSON".to_owned();
+    };
+    let kinds: Vec<String> = listing["referrers"].as_array().map_or_default(|all| {
+        all.iter()
+            .map(|r| {
+                r["annotations"]["dev.sigstore.bundle.predicateType"]
+                    .as_str()
+                    .or_else(|| r["artifactType"].as_str())
+                    .unwrap_or("unknown")
+                    .to_owned()
+            })
+            .collect()
+    });
+    if kinds.is_empty() {
+        "referrers: none, so cosign looked for a legacy .att tag".to_owned()
+    } else {
+        format!("referrers: {}", kinds.join(", "))
+    }
 }
 
 #[cfg(test)]
@@ -204,8 +250,23 @@ mod tests {
     }
 
     #[test]
+    fn the_referrers_name_each_bundle_by_its_predicate() {
+        let listing = r#"{"reference":"r/a@sha256:1","referrers":[
+            {"artifactType":"application/vnd.dev.sigstore.bundle.v0.3+json","annotations":{"dev.sigstore.bundle.predicateType":"https://spdx.dev/Document"}},
+            {"artifactType":"application/vnd.example"}]}"#;
+        assert_eq!(
+            summarize_referrers(listing),
+            "referrers: https://spdx.dev/Document, application/vnd.example"
+        );
+        assert_eq!(
+            summarize_referrers(r#"{"referrers":[]}"#),
+            "referrers: none, so cosign looked for a legacy .att tag"
+        );
+    }
+
+    #[test]
     fn a_failure_names_the_error_and_not_the_warnings() {
-        let errors = "WARNING: Skipping tlog verification is an insecure practice.\nWARNING: Could not fetch trusted_root.json from the TUF repository.\nError: no matching attestations:\ninvalid signature when validating ASN.1 encoded signature\nmain.go:74: error during command execution: no matching attestations:\n";
+        let errors = "Flag --insecure-ignore-tlog has been deprecated, replace --insecure-ignore-tlog=true with --rekor-threshold=0\nWARNING: Skipping tlog verification is an insecure practice.\nWARNING: Could not fetch trusted_root.json from the TUF repository.\nError: no matching attestations:\ninvalid signature when validating ASN.1 encoded signature\nmain.go:74: error during command execution: no matching attestations:\n";
         assert_eq!(
             failure_reason(errors),
             "Error: no matching attestations: invalid signature when validating ASN.1 encoded signature"
