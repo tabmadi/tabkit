@@ -14,6 +14,7 @@ pub mod bundle;
 pub mod ci;
 pub mod cluster;
 pub mod cluster_argo;
+pub mod cluster_diag;
 pub mod cluster_images;
 pub mod deploy;
 pub mod devloop;

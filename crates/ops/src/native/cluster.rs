@@ -122,6 +122,12 @@ impl Cluster {
         exec::output("kubectl", &with_context(&ctx, args))
     }
 
+    /// kubectl output whatever its exit code, for a read that is a diagnostic.
+    pub fn klossy(&self, args: &[&str]) -> Option<String> {
+        let ctx = self.ctx();
+        exec::lossy("kubectl", &with_context(&ctx, args))
+    }
+
     pub fn kok(&self, args: &[&str]) -> bool {
         let ctx = self.ctx();
         exec::succeeds("kubectl", &with_context(&ctx, args))
@@ -144,6 +150,16 @@ impl Cluster {
         let mut all = vec!["--kube-context", ctx.as_str()];
         all.extend(args);
         exec::status("helm", &all, &[])
+    }
+
+    /// `helm upgrade --install` of one release. When it fails, the log shows what its namespace holds before the error.
+    fn install(&self, release: &str, namespace: &str, args: &[&str]) -> Result<()> {
+        let mut all = vec!["upgrade", "--install", release];
+        all.extend(args);
+        all.extend(["-n", namespace]);
+        self.h(&all).inspect_err(|_| {
+            super::cluster_diag::after_failed_install(self, release, namespace);
+        })
     }
 
     fn hok(&self, args: &[&str]) -> bool {
@@ -592,22 +608,21 @@ impl Cluster {
         ));
         chart_deps("infra/helm/platform/cilium")?;
         let host = format!("cilium.k8sServiceHost={apiserver}");
-        self.h(&[
-            "upgrade",
-            "--install",
+        self.install(
             "cilium",
-            "infra/helm/platform/cilium",
-            "-n",
             "kube-system",
-            "--set",
-            "cilium.operator.replicas=1",
-            "--set",
-            &host,
-            "--set",
-            "cilium.k8sServicePort=6443",
-            "--timeout",
-            "5m",
-        ])?;
+            &[
+                "infra/helm/platform/cilium",
+                "--set",
+                "cilium.operator.replicas=1",
+                "--set",
+                &host,
+                "--set",
+                "cilium.k8sServicePort=6443",
+                "--timeout",
+                "5m",
+            ],
+        )?;
         self.k(&[
             "wait",
             "--for=condition=Ready",
@@ -714,16 +729,11 @@ impl Cluster {
         }
         step("installing Traefik, the edge controller");
         chart_deps("infra/helm/platform/traefik")?;
-        self.h(&[
-            "upgrade",
-            "--install",
+        self.install(
             "traefik",
-            "infra/helm/platform/traefik",
-            "-n",
             "kube-system",
-            "--timeout",
-            "5m",
-        ])?;
+            &["infra/helm/platform/traefik", "--timeout", "5m"],
+        )?;
         self.k(&[
             "-n",
             "kube-system",
@@ -846,17 +856,7 @@ impl Cluster {
         step("installing ArgoCD");
         const CHART: &str = "infra/helm/platform/argocd";
         chart_deps(CHART)?;
-        let mut args = vec![
-            "upgrade",
-            "--install",
-            "argocd",
-            CHART,
-            "-n",
-            "argocd",
-            "--create-namespace",
-            "--timeout",
-            "8m",
-        ];
+        let mut args = vec![CHART, "--create-namespace", "--timeout", "8m"];
         let proxy_values =
             std::env::temp_dir().join(format!("tabkit-argocd-egress-{}.yaml", std::process::id()));
         if let Some(values) = Egress::load().argocd_values() {
@@ -866,7 +866,7 @@ impl Cluster {
                 proxy_values.to_str().context("temp path is not UTF-8")?,
             ]);
         }
-        self.h(&args)?;
+        self.install("argocd", "argocd", &args)?;
         for deployment in [
             "argocd-server",
             "argocd-repo-server",
