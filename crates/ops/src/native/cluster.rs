@@ -13,6 +13,8 @@ use super::egress::Egress;
 use super::{deploy, detail, exec, ok, step, warn};
 
 pub const REGISTRY: &str = "registry.localhost";
+/// How long `cluster up` waits for the local registry to answer.
+const REGISTRY_WAIT_SECONDS: u64 = 180;
 const KIND_CONFIG: &str = "infra/local/kind.yaml";
 const MARKER: &str = "TABKIT_CLUSTER_ENV";
 const PRELUDE: [&str; 9] = [
@@ -431,39 +433,42 @@ impl Cluster {
             ]);
             exec::output("docker", &args)?;
         }
-        let mut waited = 0;
-        while exec::lossy(
-            "curl",
-            &[
-                "-s",
-                "-o",
-                "/dev/null",
-                "-w",
-                "%{http_code}",
-                "--noproxy",
-                "*",
-                "--max-time",
-                "5",
-                "http://127.0.0.1:5000/v2/",
-            ],
-        )
-        .unwrap_or_default()
-            != "200"
-        {
-            if waited >= 30 {
-                let logs = Command::new("docker")
-                    .args(["logs", "--tail", "15", REGISTRY])
-                    .output()
-                    .context("cannot run docker")?;
-                bail!(
-                    "the registry '{REGISTRY}' is not serving on :5000:\n{}",
-                    String::from_utf8_lossy(&logs.stderr)
-                );
+        // zot reads its whole store at start to build the search index of its console. A large store on a loaded runner
+        // takes longer than a minute, so the wait is long. It ends early when zot exits.
+        let mut last = String::new();
+        let deadline = std::time::Instant::now() + Duration::from_secs(REGISTRY_WAIT_SECONDS);
+        while std::time::Instant::now() < deadline {
+            let probe = Command::new("curl")
+                .args([
+                    "-sS",
+                    "-o",
+                    "/dev/null",
+                    "-w",
+                    "%{http_code}",
+                    "--noproxy",
+                    "*",
+                    "--max-time",
+                    "5",
+                    "http://127.0.0.1:5000/v2/",
+                ])
+                .stdin(Stdio::null())
+                .output()
+                .context("cannot run curl")?;
+            let code = String::from_utf8_lossy(&probe.stdout).trim().to_string();
+            if code == "200" {
+                return Ok(());
+            }
+            last =
+                super::cluster_diag::probe_result(&code, &String::from_utf8_lossy(&probe.stderr));
+            let state = exec::lossy("docker", &["inspect", "-f", "{{.State.Status}}", REGISTRY])
+                .unwrap_or_default();
+            if state.trim() != "running" && state.trim() != "restarting" {
+                break;
             }
             sleep(1);
-            waited += 1;
         }
-        Ok(())
+        super::cluster_diag::registry_not_serving(REGISTRY, &last);
+        bail!("the registry '{REGISTRY}' is not serving on :5000. The last probe: {last}")
     }
 
     fn stage_warm() -> Result<()> {

@@ -63,6 +63,53 @@ pub fn after_failed_install(cluster: &Cluster, release: &str, namespace: &str) {
     }
 }
 
+/// What one probe of the registry got: its HTTP code, or the error of curl when nothing answered.
+pub fn probe_result(code: &str, error: &str) -> String {
+    let error = error.trim();
+    match code {
+        "" | "000" if error.is_empty() => "no answer".to_owned(),
+        "" | "000" => error.to_owned(),
+        _ => format!("HTTP {code}"),
+    }
+}
+
+/// Prints the state of the registry container, its log, and what else listens on its port.
+pub fn registry_not_serving(name: &str, last: &str) {
+    warn(&format!(
+        "the registry {name} did not answer. The last probe: {last}"
+    ));
+    let docker = |args: &[&str]| super::exec::lossy("docker", args).unwrap_or_default();
+    print_tail(
+        "the registry container",
+        &docker(&[
+            "inspect",
+            "-f",
+            "status={{.State.Status}} exit={{.State.ExitCode}} restarts={{.RestartCount}} error={{.State.Error}} started={{.State.StartedAt}}",
+            name,
+        ]),
+    );
+    print_tail(
+        "its log, both streams",
+        &super::exec::output("sh", &["-c", &format!("docker logs --tail 40 {name} 2>&1")])
+            .unwrap_or_default(),
+    );
+    print_tail(
+        "containers that publish :5000",
+        &docker(&[
+            "ps",
+            "-a",
+            "--filter",
+            "publish=5000",
+            "--format",
+            "{{.Names}} {{.Status}} {{.Ports}}",
+        ]),
+    );
+    print_tail(
+        "listeners on :5000",
+        &super::exec::lossy("ss", &["-ltnp", "sport = :5000"]).unwrap_or_default(),
+    );
+}
+
 fn section(cluster: &Cluster, title: &str, args: &[&str]) {
     print_tail(title, &cluster.klossy(args).unwrap_or_default());
 }
@@ -161,6 +208,20 @@ mod tests {
             ]
         );
         assert_eq!(not_ready("", "not json"), Vec::<(&str, String)>::new());
+    }
+
+    #[test]
+    fn a_probe_names_its_code_or_the_curl_error() {
+        assert_eq!(probe_result("200", ""), "HTTP 200");
+        assert_eq!(probe_result("503", "x"), "HTTP 503");
+        assert_eq!(
+            probe_result(
+                "000",
+                "curl: (7) Failed to connect to 127.0.0.1 port 5000\n"
+            ),
+            "curl: (7) Failed to connect to 127.0.0.1 port 5000"
+        );
+        assert_eq!(probe_result("", ""), "no answer");
     }
 
     #[test]
