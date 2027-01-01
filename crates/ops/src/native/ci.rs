@@ -230,6 +230,12 @@ pub fn e2e_gate() -> Result<()> {
     if manifest["global"] == json!(true) {
         return decide(true, "→ a global change. Running the suite.");
     }
+    if manifest["smoke"] == json!(true) {
+        let reason = manifest["smoke_reason"]
+            .as_str()
+            .unwrap_or("an integration-point path");
+        return decide(true, &format!("→ {reason}. Running the suite."));
+    }
     let count = manifest["services"].as_array().map_or(0, Vec::len);
     if count > 1 {
         return decide(
@@ -265,21 +271,6 @@ pub fn lighthouse_gate() -> Result<()> {
     )
 }
 
-/// The conclusion of the last run that did not skip, from the runs API.
-fn last_conclusion(body: &str) -> String {
-    serde_json::from_str::<Value>(body)
-        .ok()
-        .and_then(|v| {
-            v["workflow_runs"]
-                .as_array()?
-                .iter()
-                .find(|r| r["conclusion"] != "skipped")?["conclusion"]
-                .as_str()
-                .map(str::to_string)
-        })
-        .unwrap_or_default()
-}
-
 pub fn nightly_gate() -> Result<()> {
     let event = std::env::var("EVENT").unwrap_or_default();
     if event != "schedule" {
@@ -298,22 +289,12 @@ pub fn nightly_gate() -> Result<()> {
             "→ new commits since the last nightly. Running the suite.",
         );
     }
-    let variable = |name: &str| std::env::var(name).ok().filter(|v| !v.is_empty());
-    if let (Some(token), Some(repository), Some(workflow)) = (
-        variable("GITHUB_TOKEN"),
-        variable("GITHUB_REPOSITORY"),
-        variable("WORKFLOW_FILE"),
-    ) {
-        let config = format!(
-            "header = {}\n",
-            exec::curl_quote(&format!("Authorization: Bearer {token}"))
-        );
-        let url = format!(
-            "https://api.github.com/repos/{repository}/actions/workflows/{workflow}/runs?status=completed&per_page=20"
-        );
-        let body =
-            exec::curl(&config, &["-sf", "--max-time", "20", &url]).map_or_default(|(_, out)| out);
-        match last_conclusion(&body).as_str() {
+    if let Some(workflow) = std::env::var("WORKFLOW_FILE")
+        .ok()
+        .filter(|v| !v.is_empty())
+        && let Some(conclusion) = super::health::fetch_conclusion(&workflow, None)
+    {
+        match conclusion.as_str() {
             "success" => {}
             "" => {
                 return decide(
@@ -951,13 +932,6 @@ mod tests {
             pairs,
             r#"[{"service":"orders","cmd":"server"},{"service":"orders","cmd":"worker"},{"service":"catalog","cmd":"server"}]"#
         );
-    }
-
-    #[test]
-    fn the_last_run_skips_a_skipped_run() {
-        let body = r#"{"workflow_runs":[{"conclusion":"skipped"},{"conclusion":"failure"},{"conclusion":"success"}]}"#;
-        assert_eq!(last_conclusion(body), "failure");
-        assert_eq!(last_conclusion("not json"), "");
     }
 
     #[test]

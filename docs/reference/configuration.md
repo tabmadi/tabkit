@@ -86,11 +86,13 @@ cite = "ADR-0111"
 | `gen/zod` | `out-dir`, `specs`, `skip`, `header` |
 | `gen/admin` | `out-dir`, `specs`, `skip`, `header` |
 | `gen/build-path` | `doc`, `workflows`, `exempt` |
-| `affected` | `global-files`, `global-prefixes`, `runtime-ignore` |
+| `affected` | `global-files`, `global-prefixes`, `runtime-ignore`, `smoke`, `smoke-doc` |
 
 `placeholder-tags` of `image/digest-pin` lists the tags of an image that no release has promoted. The default is the commit SHA of forty zeros. `runners` of `workflow/runner-label` lists the runner configs, by default `infra/runner/*.nix`. Without a runner config, the rule does nothing.
 
-A generator writes nothing until its first key is set: `rules-path`, `output`, `source`, `out-dir`, or `doc`.
+A generator writes nothing until its first key is set: `rules-path`, `output`, `source`, `out-dir`, `doc`, or `smoke-doc` of `affected`.
+
+Each `[[rules.affected.smoke]]` row holds `paths`, `point`, and `test`. A changed file under one of the `paths` sets `smoke` in the manifest of `tabkit affected`, and `tabkit-ops ci-e2e-gate` then runs the smoke suite. A path that ends in `/` is a directory, and any other path is one file. `gen/smoke-paths` writes the rows as a table between the `<!-- smoke-paths:begin -->` and `<!-- smoke-paths:end -->` markers of `smoke-doc`, and fails when an owner `test` does not exist. So the doc and the selection cannot differ.
 
 These rules run only when a `[rules]` table adopts them, for the rule or for its group: `image/floating-tag`, `script/log-vocabulary`, `docs/headcount`, `docs/stack-table`, `docs/principles`, `project/identity`, `service/node-scope`, `service/contract`, `helm/app-version`, `sql/pii-tag`, `api/audience`, `api/prefixes`, `api/version-header`, `go/call-args`, `go/activity-register`, `go/service-deps`, `go/authz-dual-write`, `money/spec`, `money/no-float`, `money/typescript`, and `kube/resource-governance`. Their input exists in most repositories.
 

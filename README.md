@@ -279,6 +279,7 @@ The `tabkit` binary is in the dev shell of every repo that imports the module.
 | `docs` | Genre directories, the docs root, repeated filenames, single-file directories, untracked links, documents that repeat the ADR set, and the security standing. A document has no repeated paragraph, and a research note has its date |
 | `requirement` | In `requirements.md` and `docs/requirements/`: the prefix, the row form, the EARS keyword, and an ID that a test cites. A test cites an ID in its name, a subtest or case name, the comment directly above it, its title, or a Playwright tag. The rules act only when a requirements file exists |
 | `annotation` | A `(CI: <task>)` annotation names a recipe in `justfile` |
+| `e2e` | A quarantined end-to-end test names the issue that tracks its fix |
 | `frontend` | Message catalogues agree, classes are direction-neutral, tokens meet WCAG contrast, and fixtures are typed against an SDK |
 | `sql`, `alert`, `api`, `edge`, `naming` | Personal-data tags, alert severities and descriptions, API audience, prefixes, and the version header, edge access rules, and resource names |
 | `helm`, `gitops`, `service`, `project` | Chart versions, environment overlays, the artifacts of each service, and the identity of a copied project |

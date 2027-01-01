@@ -1,1 +1,1 @@
---only alert,api,edge,frontend,gitops,go,helm,kube,money,naming,project,service,sql,docs/filename,docs/forbidden-link
+--only alert,api,e2e,edge,frontend,gitops,go,helm,kube,money,naming,project,service,sql,docs/filename,docs/forbidden-link

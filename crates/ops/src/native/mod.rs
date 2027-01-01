@@ -24,6 +24,7 @@ pub mod files;
 pub mod forge;
 pub mod forgeops;
 pub mod generate;
+pub mod health;
 pub mod inner;
 mod integration;
 pub mod links;
@@ -62,6 +63,7 @@ pub const COMMANDS: &[&str] = &[
     "ci-build-images",
     "ci-design-preview",
     "ci-e2e-gate",
+    "ci-master-green",
     "ci-gen",
     "ci-lighthouse-gate",
     "ci-nightly-gate",
@@ -73,12 +75,15 @@ pub const COMMANDS: &[&str] = &[
     "ci-release-publish",
     "ci-renovate",
     "ci-sign",
+    "ci-stage-budget",
+    "ci-stage-start",
     "cluster",
     "commit-links",
     "db-migrate",
     "dev-frontend",
     "dns",
     "e2e",
+    "e2e-flaky",
     "egress",
     "env-ensure",
     "forge-apply",
@@ -170,6 +175,10 @@ pub fn run(name: &str, args: &[String]) -> Result<()> {
         "ci-build-images" => ci::build_images(args),
         "ci-design-preview" => ci::design_preview(args),
         "ci-e2e-gate" => ci::e2e_gate(),
+        "ci-master-green" => health::master_green(),
+        "ci-stage-budget" => health::stage_budget(args),
+        "ci-stage-start" => health::stage_start(),
+        "e2e-flaky" => health::flaky_report(args),
         "ci-lighthouse-gate" => ci::lighthouse_gate(),
         "ci-nightly-gate" => ci::nightly_gate(),
         "ci-push-promotion" => ci::push_promotion(),

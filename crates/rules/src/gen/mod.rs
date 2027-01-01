@@ -6,6 +6,7 @@ mod data_classes;
 mod deferred_components;
 mod rules_index;
 mod shared_components;
+mod smoke_paths;
 mod zod;
 
 use anyhow::{Context, Result, bail};
@@ -73,6 +74,12 @@ pub const GENERATORS: &[Generator] = &[
         id: "gen/deferred-components",
         what: "The deferred components of the deferral register, from the table that lists them",
         run: deferred_components::run,
+        owned: owns_nothing,
+    },
+    Generator {
+        id: "gen/smoke-paths",
+        what: "The table of integration-point paths that select the smoke suite",
+        run: smoke_paths::run,
         owned: owns_nothing,
     },
     Generator {

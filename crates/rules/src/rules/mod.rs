@@ -6,6 +6,7 @@ mod chars;
 mod comment;
 mod docs;
 mod drift;
+mod e2e;
 mod frontend;
 pub mod golang;
 mod kube;
@@ -218,6 +219,10 @@ pub const RULES: &[(&str, &str)] = &[
     (
         "docs/headcount",
         "A document states capacity as obligations, not as a number of people",
+    ),
+    (
+        "e2e/quarantine-issue",
+        "A quarantined end-to-end test names the issue that tracks its fix",
     ),
     (
         "frontend/message-parity",
@@ -462,6 +467,7 @@ pub fn run(repo: &Repo, cfg: &Config) -> Result<Vec<Finding>> {
     found.extend(registers::check(&ctx)?);
     found.extend(standing::check(&ctx)?);
     found.extend(drift::check(&ctx)?);
+    found.extend(e2e::check(&ctx));
     found.extend(frontend::check(&ctx)?);
     found.extend(platform::check(&ctx)?);
     found.extend(services::check(&ctx)?);
