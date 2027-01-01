@@ -358,7 +358,7 @@ struct Rendered {
     local: BTreeSet<String>,
 }
 
-/// The containers that run outside a cluster: the Lighthouse stack of the CI gate, which Docker runs.
+/// The containers that run outside a cluster: the Lighthouse stack of the quality gate, which Docker runs.
 const CONTAINER_MANIFESTS: [&str; 1] = ["test/e2e/lighthouse/images.yaml"];
 
 fn render_all() -> Result<Rendered> {

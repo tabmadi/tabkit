@@ -146,7 +146,7 @@ Other editors use the same dev shell with no committed config. `just format` fix
 
 - The flake builds for `x86_64-linux` only. No file works around another OS or CPU.
 - Every tool comes from the dev shell of `flake.nix`, never from a second version manager.
-- `flake.lock` is committed. Renovate updates it, and the CI gate decides.
+- `flake.lock` is committed. Renovate updates it, and the quality gate decides.
 - Every task is a `just` recipe with a doc comment. A recipe that calls a tool runs only inside the dev shell.
 - Every check is a derivation under `checks` in `flake.nix`, and `just ci` is the only CI step after setup. `(CI: ci)`
 - The git hooks are declared in the module.

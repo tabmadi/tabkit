@@ -122,7 +122,7 @@
                 "--package"
                 "tabkit-ops"
               ];
-              # A CI gate shell builds this package on a cold runner, so the tests run in the `build-platform` check.
+              # A quality gate shell builds this package on a cold runner, so the tests run in the `build-platform` check.
               doCheck = false;
               meta.mainProgram = "tabkit-ops";
             });
