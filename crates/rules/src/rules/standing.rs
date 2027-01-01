@@ -13,7 +13,7 @@ use tabkit_core::markdown::Doc;
 const RULE: &str = "docs/security-standing";
 const DEFAULT_PATH: &str = "docs/reference/security-standing.md";
 
-const COLUMNS: [&str; 6] = ["Area", "Applies", "Target", "Status", "Evidence", "Checked"];
+const COLUMNS: [&str; 5] = ["Area", "Applies", "Target", "Status", "Evidence"];
 
 /// The 17 chapters of OWASP ASVS 5.0, then the areas outside it, in this order.
 pub const AREAS: [&str; 24] = [
@@ -51,8 +51,6 @@ const STATUS: [&str; 5] = [
     "does not apply",
 ];
 
-static DATE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^\d{4}-\d{2}-\d{2}$").expect("a built-in pattern compiles"));
 static MARKUP: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"[`*]").expect("a built-in pattern compiles"));
 
@@ -118,13 +116,12 @@ pub fn problems(doc: &Doc) -> Vec<(usize, String)> {
     }
     for row in &table.rows {
         let cell = |c: &str| table.cell(row, c).map_or_default(plain);
-        let (area, applies, target, status, evidence, checked) = (
+        let (area, applies, target, status, evidence) = (
             cell("Area"),
             cell("Applies"),
             cell("Target"),
             cell("Status"),
             cell("Evidence"),
-            cell("Checked"),
         );
         let mut bad = |m: String| out.push((row.line, format!("{area}: {m}")));
         let applies_yes = applies == "yes";
@@ -149,13 +146,6 @@ pub fn problems(doc: &Doc) -> Vec<(usize, String)> {
         if evidence.is_empty() || (examined && evidence == "none") {
             bad("Evidence names the ADR, test, or check that shows the status".to_owned());
         }
-        if checked != "never" && checked != "continuous" && !DATE.is_match(&checked) {
-            bad("Checked is a date, `continuous`, or `never`".to_owned());
-        } else if examined && checked == "never" {
-            bad("a status that someone examined has a date, or `continuous`".to_owned());
-        } else if !examined && checked != "never" {
-            bad("a row that nobody examined is checked `never`".to_owned());
-        }
     }
     out
 }
@@ -167,7 +157,7 @@ mod tests {
 
     fn table(rows: &[String]) -> String {
         format!(
-            "# Security standing\n\n| Area | Applies | Target | Status | Evidence | Checked |\n| --- | --- | --- | --- | --- | --- |\n{}\n",
+            "# Security standing\n\n| Area | Applies | Target | Status | Evidence |\n| --- | --- | --- | --- | --- |\n{}\n",
             rows.join("\n")
         )
     }
@@ -186,9 +176,9 @@ mod tests {
     #[test]
     fn a_full_table_passes() {
         for row in [
-            "yes | not claimed | not checked | none | never",
-            "no. No web surface | not claimed | does not apply | none | never",
-            "yes | ASVS L2, per ADR-0304 | met | `lint-secrets` in CI | continuous",
+            "yes | not claimed | not checked | none",
+            "no. No web surface | not claimed | does not apply | none",
+            "yes | ASVS L2, per ADR-0304 | met | `lint-secrets` in CI",
         ] {
             assert_eq!(messages(&table(&all(row))), Vec::<String>::new(), "{row}");
         }
@@ -196,7 +186,7 @@ mod tests {
 
     #[test]
     fn a_missing_row_is_named() {
-        let mut rows = all("yes | not claimed | not checked | none | never");
+        let mut rows = all("yes | not claimed | not checked | none");
         rows.remove(16);
         assert_eq!(
             messages(&table(&rows)),
@@ -207,35 +197,14 @@ mod tests {
     #[test]
     fn each_cell_holds_an_allowed_value() {
         for (row, want) in [
+            ("maybe | not claimed | not checked | none", "Applies is"),
             (
-                "maybe | not claimed | not checked | none | never",
-                "Applies is",
-            ),
-            (
-                "no. No web | ASVS L1 | does not apply | none | never",
+                "no. No web | ASVS L1 | does not apply | none",
                 "claims no target",
             ),
-            (
-                "yes | not claimed | done | none | never",
-                "Status is one of",
-            ),
-            (
-                "yes | not claimed | does not apply | none | never",
-                "exactly when",
-            ),
-            (
-                "yes | not claimed | met | none | 2026-12-23",
-                "Evidence names",
-            ),
-            ("yes | not claimed | met | ADR-0202 | never", "has a date"),
-            (
-                "yes | not claimed | not checked | none | continuous",
-                "checked `never`",
-            ),
-            (
-                "yes | not claimed | not checked | none | soon",
-                "Checked is",
-            ),
+            ("yes | not claimed | done | none", "Status is one of"),
+            ("yes | not claimed | does not apply | none", "exactly when"),
+            ("yes | not claimed | met | none", "Evidence names"),
         ] {
             let got = messages(&table(&all(row)));
             assert_eq!(got.len(), AREAS.len(), "{row}: {got:?}");
@@ -248,7 +217,7 @@ mod tests {
         let text = "| Area | Applies | Status |\n| --- | --- | --- |\n| V1 Encoding and Sanitization | yes | met |\n";
         assert_eq!(
             messages(text),
-            ["the columns are not Area, Applies, Target, Status, Evidence, Checked"]
+            ["the columns are not Area, Applies, Target, Status, Evidence"]
         );
     }
 }
