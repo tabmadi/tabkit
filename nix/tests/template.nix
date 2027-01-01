@@ -34,11 +34,14 @@ let
 
   good = fixture ./fixtures/template;
   voice = fixture ./fixtures/template-voice;
+  inheritVoice = fixture ./fixtures/template-inherit;
 in
 pkgs.runCommand "module-template"
   {
     # A doc that speaks as the template must fail lint-scope.
     refused = pkgs.testers.testBuildFailure voice.checks.${system}.lint-scope;
+    # A doc that speaks of the projects made from it must fail too: a copy has no parent to inherit from.
+    inherited = pkgs.testers.testBuildFailure inheritVoice.checks.${system}.lint-scope;
   }
   ''
     test -e ${good.checks.${system}.lint-scope}
@@ -50,5 +53,6 @@ pkgs.runCommand "module-template"
     test ! -e ${good.templates.self-hosted.path}/template
     test "${good.templates.self-hosted.welcomeText}" = "The first steps of a host"
     grep -q "speaks as the template" $refused/testBuildFailure.log
+    grep -q "every project inherits" $inherited/testBuildFailure.log
     touch $out
   ''

@@ -79,6 +79,9 @@ in
                   "the template"
                   "made from this"
                   "generated (repo|project)"
+                  "inheriting project"
+                  "(every|the) project inherits"
+                  "a particular project"
                   "TPL-[0-9]"
                 ]
                 ++ cfg.extraVoice
