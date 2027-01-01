@@ -87,6 +87,8 @@ let
       "createdb"
     ];
     prometheus = [ "promtool" ];
+    # `cargo test` runs rustdoc for the doc tests, which ships beside rustc. Without it a rustdoc elsewhere on PATH runs.
+    rustc = [ "rustdoc" ];
     # `cargo fmt` runs cargo-fmt, which ships beside rustfmt.
     rustfmt = [ "cargo-fmt" ];
     openssh = [
